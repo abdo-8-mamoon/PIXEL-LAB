@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#080d1b"><meta name="description" content="PIXEL LAB — Interactive Image Processing Studio">
+<link rel="manifest" href="manifest.json"><link rel="icon" href="assets/icons/icon.svg">
+<link rel="stylesheet" href="css/style.css">
+<title>PIXEL LAB — Image Processing Studio</title>
+</head>
+<body>
+<section id="landing" class="landing">
+  <div class="grid-glow"></div><div class="orb orb-a"></div><div class="orb orb-b"></div>
+  <nav class="landing-nav"><div class="brand"><span class="brand-mark">P</span> PIXEL<span>LAB</span></div><span class="eyebrow">IMAGE PROCESSING STUDIO</span></nav>
+  <main class="hero">
+    <div class="hero-copy"><div class="pill"><i></i> A hands-on computer vision lab</div>
+      <h1>See images<br><span> differently.</span></h1>
+      <p>Explore the world of digital image processing. Experiment with real algorithms, compare results, and learn the mathematics behind every transformation.</p>
+      <button id="startBtn" class="primary-btn">Launch Studio <b>↗</b></button>
+      <div class="team"><span>BUILT BY</span><strong>Abdelrahman Mamoon</strong><strong>Abdelrahman Elhoshy</strong><strong>Yousef Hamed</strong></div>
+    </div>
+    <div class="hero-art"><div class="art-frame"><div class="art-top"><span>LIVE PREVIEW</span><span class="live-dot">● PROCESSING</span></div><div class="art-image"><div class="mountain"></div><div class="sun"></div><div class="scan-line"></div><div class="pixel p1"></div><div class="pixel p2"></div><div class="pixel p3"></div></div><div class="art-stats"><div><small>COLOR CHANNELS</small><b>RGB / HSV</b></div><div><small>FILTER LIBRARY</small><b>19 OPERATIONS</b></div><div><small>PROCESSING</small><b>100% LOCAL</b></div></div></div><div class="float-tag tag-one">01 / ENHANCE</div><div class="float-tag tag-two">02 / TRANSFORM</div></div>
+  </main><div class="landing-foot">LEARN · EXPERIMENT · EXPLORE <span>NO IMAGE UPLOADS TO SERVERS</span></div>
+</section>
+
+<div id="app" class="app hidden">
+<header class="topbar"><div class="brand"><span class="brand-mark">P</span> PIXEL<span>LAB</span></div><div class="top-actions">
+<button id="homeBtn" class="ghost">⌂ <span>Home</span></button><button id="resetBtn" class="ghost">↺ <span>Reset</span></button>
+<button id="downloadBtn" class="ghost" disabled>↓ <span>Download</span></button><button id="themeBtn" class="ghost">☼</button><button id="installBtn" class="install-btn" hidden>Install App</button></div></header>
+<div class="layout">
+<aside class="sidebar" id="sidebar"><div class="side-head"><span>TOOLKIT</span><button id="closeSidebar" class="mobile-only">×</button></div><div id="toolGroups"></div>
+<div class="side-note"><span class="shield">◆</span><div><b>Private by design</b><small>Your images stay on this device.</small></div></div></aside>
+<main class="workspace">
+<div class="workspace-head"><div><div class="eyebrow">WORKSPACE / IMAGE LAB</div><h2 id="workspaceTitle">Your creative workspace</h2><p id="workspaceSub">Upload an image to begin exploring image processing.</p></div><button id="menuBtn" class="ghost mobile-only">☰ Tools</button></div>
+<div id="dropzone" class="dropzone"><div class="upload-icon">↑</div><h3>Drop an image to get started</h3><p>or choose a file from your device · JPG, PNG, WEBP</p><div class="upload-actions"><label class="primary-btn">Choose image<input id="fileInput" type="file" accept="image/jpeg,image/png,image/webp"></label><button id="cameraBtn" class="secondary-btn">Use camera</button></div><small>Images are processed locally in your browser.</small></div>
+<div id="editor" class="editor hidden">
+<div class="toolbar"><div class="file-meta" id="fileMeta">No image</div><div class="view-actions"><button id="undoBtn" class="small-btn" disabled>↶ Undo</button><button id="originalBtn" class="small-btn">Original</button><button id="zoomOut" class="small-btn">−</button><span id="zoomLabel">100%</span><button id="zoomIn" class="small-btn">+</button><button id="fitBtn" class="small-btn">Fit</button></div></div>
+<div class="compare-grid"><section class="preview-card"><div class="preview-label">ORIGINAL <span>INPUT</span></div><div class="canvas-wrap"><canvas id="originalCanvas"></canvas></div></section><section class="preview-card active-preview"><div class="preview-label">PROCESSED <span id="processedBadge">READY</span></div><div class="canvas-wrap"><canvas id="resultCanvas"></canvas></div></section></div>
+<div class="operation-panel"><div class="operation-title"><div><div class="eyebrow">SELECTED OPERATION</div><h3 id="operationName">Ready to process</h3></div><button id="showCodeBtn" class="secondary-btn" disabled>〈〉 Show Python Code</button></div><p id="operationDescription">Choose any operation from the toolkit to see its explanation and controls.</p><div id="controls" class="controls"><span class="muted">No operation selected.</span></div><div class="panel-bottom"><span id="statusText">Ready</span><button id="applyBtn" class="primary-btn" disabled>Apply operation <b>→</b></button></div></div>
+<div class="history-panel"><div class="section-heading"><h3>Processing history</h3><button id="clearHistory" class="text-btn">Clear history</button></div><div id="historyList" class="history-list"><span class="muted">Your edits will appear here.</span></div></div>
+</div>
+</main></div></div>
+
+<div id="codeModal" class="modal hidden"><div class="modal-card"><div class="modal-head"><div><span class="eyebrow">PYTHON REFERENCE</span><h3 id="codeTitle">Operation code</h3></div><div><button id="copyCode" class="secondary-btn">Copy code</button><button id="closeCode" class="icon-btn">×</button></div></div><pre><code id="codeContent"></code></pre><div class="modal-foot">OpenCV + NumPy · Educational implementation</div></div></div>
+<div id="cameraModal" class="modal hidden"><div class="modal-card camera-card"><div class="modal-head"><h3>Capture an image</h3><button id="closeCamera" class="icon-btn">×</button></div><video id="cameraVideo" autoplay playsinline></video><div class="modal-foot"><button id="captureBtn" class="primary-btn">Capture photo</button></div></div></div>
+<div id="toast" class="toast"></div><script src="js/filters/algorithms.js"></script><script src="js/app.js"></script>
+</body></html>
