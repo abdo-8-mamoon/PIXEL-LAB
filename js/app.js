@@ -18,6 +18,7 @@
     opHistory: [],
     second: null,
     secondName: '',
+    secondFull: null,
     activeOp: null,
     params: {},
     zoom: 1,
@@ -26,7 +27,11 @@
     baPos: 50,
     eduTab: 'definition',
     fileInfo: null,
-    busy: false
+    busy: false,
+    busyFull: false,
+    fullCanvas: null,       // the decoded image at its original resolution
+    opChain: [],            // the operations applied so far, so they can be re-run at full size
+    cleared: null           // the last cleared session, so Clear image can be undone
   };
 
   const el = {};
@@ -34,7 +39,7 @@
   /* ------------------------------------------------ boot */
   function init() {
     [
-      'landing', 'app', 'fxCanvas', 'startBtn', 'themeBtnLanding', 'themeBtn', 'installBtn', 'installBtnLanding',
+      'landing', 'app', 'startBtn', 'themeBtnLanding', 'themeBtn', 'installBtn', 'installBtnLanding',
       'opNav', 'opCount', 'panel', 'panelEmpty', 'panelBody', 'replaceBtn', 'opNum', 'opName', 'opCat', 'opDesc', 'controls',
       'applyBtn', 'fromOriginal', 'note', 'charts', 'eduTabs', 'eduBody', 'showCodeBtn',
       'dropzone', 'board', 'canvasFrame', 'cBefore', 'cAfter', 'baLine', 'baSlider', 'compareToggle',
@@ -42,13 +47,14 @@
       'zoomIn', 'zoomOut', 'zoomFit', 'zoomReset', 'zoomVal', 'undoBtn', 'resetOriginalBtn',
       'historyChips', 'homeBtn', 'resetBtn', 'downloadBtn', 'downloadMenu', 'menuBtn', 'sidebar', 'scrim',
       'codeModal', 'codeBody', 'codeTitle', 'codeSub', 'codeParams', 'copyCodeBtn', 'downloadCodeBtn', 'collapseCodeBtn',
-      'cameraModal', 'camVideo', 'camShoot', 'camClose', 'camCancel', 'camError', 'toast', 'closePanel', 'viewer'
+      'cameraModal', 'camVideo', 'camShoot', 'camClose', 'camCancel', 'camError', 'toast', 'closePanel', 'viewer',
+      'camFlip', 'camFacing', 'clearBtn', 'resultSection', 'resultCanvas', 'resultMeta', 'resultNote', 'resultHint',
+      'resultCaption', 'resultBusy', 'resultBusyText', 'fullResPng', 'fullResJpg', 'fullResSize'
     ].forEach((id) => { el[id] = document.getElementById(id); });
 
     buildNav();
     wireEvents();
     applyTheme(localStorage.getItem('pl-theme') || 'dark');
-    startParticles();
     registerServiceWorker();
     exposeApi();
   }
@@ -278,11 +284,20 @@
         type: file.type || 'image/*',
         origW: img.naturalWidth,
         origH: img.naturalHeight,
-        scaled: scale < 1
+        scaled: scale < 1,
+        full: fullCanvasFrom(img, img.naturalWidth, img.naturalHeight)
       });
     };
     img.onerror = () => { URL.revokeObjectURL(url); toast('Could not decode that image.', 'err'); };
     img.src = url;
+  }
+
+  /** Keep the untouched original pixels so the full-resolution export can re-run the chain. */
+  function fullCanvasFrom(source, w, h) {
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, w); c.height = Math.max(1, h);
+    c.getContext('2d').drawImage(source, 0, 0, c.width, c.height);
+    return c;
   }
 
   function setImage(imageData, info) {
@@ -290,6 +305,9 @@
     state.current = PL.util.clone(imageData);
     state.history = [];
     state.opHistory = [];
+    state.opChain = [];
+    state.cleared = null;
+    state.fullCanvas = info.full || null;
     state.fileInfo = info;
     state.zoom = 1;
     el.dropzone.hidden = true;
@@ -316,6 +334,7 @@
       c.height = Math.max(1, Math.round(h * scale));
       c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
       state.second = c.getContext('2d').getImageData(0, 0, c.width, c.height);
+      state.secondFull = fullCanvasFrom(img, img.naturalWidth, img.naturalHeight);
       state.secondName = file.name;
       refreshSecondPreview();
       toast('Second image ready: ' + file.name, 'ok');
@@ -370,6 +389,7 @@
       pushHistory(op.name);
       state.current = result.out;
       state.opHistory.push({ name: op.name, at: Date.now() });
+      state.opChain.push({ opId: op.id, params: Object.assign({}, params), fromOriginal: el.fromOriginal.checked });
     } else if (op.id === 'histogram') {
       state.opHistory.push({ name: op.name, at: Date.now() });
     }
@@ -395,13 +415,74 @@
   }
 
   function undo() {
+    if (state.cleared && !state.original) { restoreCleared(); return; }
     if (!state.history.length) return;
     const last = state.history.pop();
     state.current = last.img;
     state.opHistory.pop();
+    state.opChain.pop();
     el.undoBtn.disabled = state.history.length === 0;
     render();
     toast('Undid: ' + last.label);
+  }
+
+  /** Clear image: back to the empty canvas in one click, undoable in one click. */
+  function clearImage() {
+    if (!state.original) { toast('There is no image on the canvas.'); return; }
+    state.cleared = {
+      original: state.original, current: state.current, fileInfo: state.fileInfo,
+      history: state.history, opHistory: state.opHistory, opChain: state.opChain,
+      second: state.second, secondName: state.secondName, secondFull: state.secondFull,
+      fullCanvas: state.fullCanvas
+    };
+    state.original = null;
+    state.current = null;
+    state.fileInfo = null;
+    state.history = [];
+    state.opHistory = [];
+    state.opChain = [];
+    state.second = null;
+    state.secondName = '';
+    state.secondFull = null;
+    state.fullCanvas = null;
+    state.zoom = 1;
+    el.dropzone.hidden = false;
+    el.board.hidden = true;
+    el.fileChip.hidden = true;
+    el.fileChip.textContent = '';
+    el.stageMeta.textContent = 'No image loaded';
+    el.undoBtn.disabled = false;
+    el.resetOriginalBtn.disabled = true;
+    el.historyChips.innerHTML = '<span class="chip">history empty</span>';
+    el.resultSection.hidden = true;
+    el.charts.hidden = true;
+    el.note.hidden = true;
+    toast('Canvas cleared. Undo brings the image back.', 'ok');
+  }
+
+  function restoreCleared() {
+    const c = state.cleared;
+    if (!c) return;
+    state.cleared = null;
+    state.original = c.original;
+    state.current = c.current;
+    state.fileInfo = c.fileInfo;
+    state.history = c.history;
+    state.opHistory = c.opHistory;
+    state.opChain = c.opChain;
+    state.second = c.second;
+    state.secondName = c.secondName;
+    state.secondFull = c.secondFull;
+    state.fullCanvas = c.fullCanvas;
+    el.dropzone.hidden = true;
+    el.board.hidden = false;
+    el.fileChip.hidden = false;
+    el.fileChip.textContent = c.fileInfo.name + ' · ' + c.fileInfo.origW + '×' + c.fileInfo.origH +
+      (c.fileInfo.size ? ' · ' + (c.fileInfo.size / 1024).toFixed(0) + ' KB' : '');
+    el.undoBtn.disabled = state.history.length === 0;
+    el.resetOriginalBtn.disabled = false;
+    render();
+    toast('Image restored.', 'ok');
   }
 
   function resetToOriginal() {
@@ -409,6 +490,7 @@
     pushHistory('Reset to original');
     state.current = PL.util.clone(state.original);
     state.opHistory = [];
+    state.opChain = [];
     render();
     toast('Back to the original image.');
   }
@@ -442,6 +524,7 @@
     updateMeta();
     updateChips();
     updateCompare();
+    updateResult();
   }
 
   function layout() {
@@ -485,6 +568,7 @@
     el.cAfter.style.clipPath = state.compare ? 'inset(0 0 0 ' + state.baPos + '%)' : 'none';
     el.baLine.style.left = state.baPos + '%';
     el.baSlider.value = state.baPos;
+    el.baLine.setAttribute('aria-valuenow', String(Math.round(state.baPos)));
     paintRange(el.baSlider);
   }
 
@@ -582,6 +666,122 @@
     return out;
   }
 
+  /* ------------------------------------------------ result panel */
+  function updateResult() {
+    if (!state.original || !state.current) { el.resultSection.hidden = true; return; }
+    el.resultSection.hidden = false;
+    const img = state.current;
+    const info = state.fileInfo || {};
+    const ops = state.opChain.length;
+    const fullW = info.origW || img.width;
+    const fullH = info.origH || img.height;
+
+    if (el.resultCanvas.width !== img.width || el.resultCanvas.height !== img.height) {
+      el.resultCanvas.width = img.width;
+      el.resultCanvas.height = img.height;
+    }
+    el.resultCanvas.getContext('2d').putImageData(img, 0, 0);
+
+    el.resultMeta.textContent = img.width + '×' + img.height + ' working copy · ' +
+      (ops ? ops + (ops === 1 ? ' operation' : ' operations') : 'no operations yet') +
+      (fullW !== img.width || fullH !== img.height ? ' · original ' + fullW + '×' + fullH : '');
+    el.fullResSize.textContent = fullW + '×' + fullH + ' PNG';
+
+    const steps = ops === 1 ? 'the operation' : 'all ' + ops + ' operations';
+    el.resultNote.innerHTML = ops
+      ? 'Full resolution re-runs ' + steps + ' on the untouched original at <b>' + fullW + '×' + fullH + '</b> and exports that size.'
+      : 'No operation applied yet, so the full-resolution download exports the original at <b>' + fullW + '×' + fullH + '</b>.';
+
+    const mp = (fullW * fullH) / 1e6;
+    if (info.scaled || mp > 8) {
+      el.resultHint.innerHTML = 'Large image: the working copy is capped at ' + MAX_DIM +
+        ' px on the long side, so the full-resolution export processes <b>' + mp.toFixed(1) +
+        ' megapixels</b>. That can take a few seconds, longer on a phone. The working-size download is instant.';
+    } else {
+      el.resultHint.innerHTML = 'This image is below the ' + MAX_DIM +
+        ' px working limit, so working size and full resolution hold the same number of pixels.';
+    }
+    el.resultCaption.textContent = 'Working preview · ' + img.width + '×' + img.height;
+  }
+
+  function setResultBusy(on, text) {
+    el.resultBusy.hidden = !on;
+    if (text) el.resultBusyText.textContent = text;
+    el.fullResPng.disabled = on;
+    el.fullResJpg.disabled = on;
+  }
+
+  /** Re-run the recorded operation chain on the untouched original pixels. */
+  async function buildFullRes() {
+    const full = state.fullCanvas;
+    if (!full) throw new Error('The original pixels are not available for this image.');
+    const base = full.getContext('2d').getImageData(0, 0, full.width, full.height);
+    const second = state.secondFull
+      ? state.secondFull.getContext('2d').getImageData(0, 0, state.secondFull.width, state.secondFull.height)
+      : null;
+
+    let img = base;
+    const chain = state.opChain.slice();
+    for (const step of chain) {
+      const op = PL.getOp(step.opId);
+      if (!op) continue;
+      const filter = PL.filters[op.filter];
+      if (!filter) continue;
+      const src = step.fromOriginal ? base : img;
+      const result = filter(src, Object.assign({}, step.params), { second: second });
+      if (result && result.error) throw new Error(result.error);
+      if (result && result.out) img = result.out;
+      await nextFrame();
+    }
+    return img;
+  }
+
+  async function exportFullRes(format) {
+    if (state.busyFull) return;
+    if (!state.original || !state.current) { toast('Load an image first.', 'err'); return; }
+    const info = state.fileInfo || {};
+    const fullW = info.origW || state.current.width;
+    const fullH = info.origH || state.current.height;
+    const ops = state.opChain.length;
+
+    state.busyFull = true;
+    setResultBusy(true, 'Re-running ' + (ops ? ops + (ops === 1 ? ' operation' : ' operations') : 'the image') +
+      ' at ' + fullW + '×' + fullH + '…');
+    await nextFrame();
+    await nextFrame();
+
+    try {
+      const img = await buildFullRes();
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext('2d');
+      if (format === 'jpg') { ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, canvas.width, canvas.height); }
+      ctx.putImageData(img, 0, 0);
+      const mime = format === 'jpg' ? 'image/jpeg' : 'image/png';
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, mime, 0.95));
+      if (!blob) throw new Error('The browser could not encode the image.');
+      const ext = format === 'jpg' ? 'jpg' : 'png';
+      const opName = state.activeOp ? state.activeOp.id : 'image';
+      const name = 'pixel-lab-' + opName + '-full-' + img.width + 'x' + img.height + '.' + ext;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 6000);
+      toast('Full resolution saved: ' + img.width + '×' + img.height + ' · ' + (blob.size / 1048576).toFixed(1) + ' MB', 'ok');
+    } catch (err) {
+      console.error(err);
+      toast('Full-resolution export failed: ' + err.message, 'err');
+    } finally {
+      state.busyFull = false;
+      setResultBusy(false);
+    }
+  }
+
   /* ------------------------------------------------ download */
   function download(format) {
     if (!state.current) { toast('Load an image first.', 'err'); return; }
@@ -602,16 +802,37 @@
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 4000);
-      toast('Downloaded ' + name + ' (' + (blob.size / 1024).toFixed(0) + ' KB)', 'ok');
+      toast('Working-size ' + ext.toUpperCase() + ' saved at ' + img.width + '×' + img.height + ' (' + (blob.size / 1024).toFixed(0) + ' KB)', 'ok');
     }, mime, 0.92);
   }
 
   /* ------------------------------------------------ camera */
   let camStream = null;
+  let camFacing = 'environment';        // 'environment' = back camera, 'user' = front camera
+  let camBusy = false;
+
+  function facingLabel(facing) {
+    return facing === 'user' ? 'Front camera' : 'Back camera';
+  }
+
+  function camErrorMessage(err) {
+    const map = {
+      NotAllowedError: 'Camera permission was denied. Allow camera access in the browser settings and try again.',
+      SecurityError: 'The browser blocked camera access on this page. Open the app over HTTPS (or localhost) and try again.',
+      NotFoundError: 'No camera was found on this device.',
+      DevicesNotFoundError: 'No camera was found on this device.',
+      NotReadableError: 'The camera is already in use by another application.',
+      TrackStartError: 'The camera is already in use by another application.',
+      OverconstrainedError: 'This device does not offer the requested camera.'
+    };
+    return map[err && err.name] || ('Camera error: ' + (err && err.message ? err.message : 'unknown'));
+  }
+
   async function openCamera() {
     el.cameraModal.hidden = false;
     el.camError.hidden = true;
     el.camShoot.disabled = true;
+    el.camFacing.textContent = facingLabel(camFacing);
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       showCamError('This browser does not expose a camera API. Camera capture needs HTTPS or localhost.');
       return;
@@ -621,30 +842,76 @@
       return;
     }
     try {
-      camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
-      el.camVideo.srcObject = camStream;
-      await el.camVideo.play();
-      el.camShoot.disabled = false;
+      await startCamera(camFacing);
     } catch (err) {
-      const map = {
-        NotAllowedError: 'Camera permission was denied. Allow camera access in the browser settings and try again.',
-        NotFoundError: 'No camera was found on this device.',
-        NotReadableError: 'The camera is already in use by another application.',
-        OverconstrainedError: 'The requested camera mode is not supported on this device.'
-      };
-      showCamError(map[err.name] || ('Camera error: ' + err.message));
+      showCamError(camErrorMessage(err));
     }
   }
 
-  function showCamError(msg) {
+  /** Ask for the requested camera, then relax the constraint if the device has only one. */
+  async function requestCamera(facing) {
+    try {
+      return await navigator.mediaDevices.getUserMedia({ video: { facingMode: { exact: facing } }, audio: false });
+    } catch (err) {
+      if (err && (err.name === 'NotAllowedError' || err.name === 'SecurityError')) throw err;
+      try {
+        return await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing }, audio: false });
+      } catch (err2) {
+        if (err2 && (err2.name === 'NotAllowedError' || err2.name === 'SecurityError')) throw err2;
+        return await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      }
+    }
+  }
+
+  async function startCamera(facing) {
+    stopCameraStream();
+    el.camShoot.disabled = true;
+    el.camVideo.classList.toggle('mirror', facing === 'user');
+    el.camFacing.textContent = facingLabel(facing);
+    const stream = await requestCamera(facing);
+    camStream = stream;
+    el.camVideo.srcObject = stream;
+    await el.camVideo.play();
+    const track = stream.getVideoTracks()[0];
+    const settings = track && track.getSettings ? track.getSettings() : null;
+    camFacing = (settings && settings.facingMode) ? settings.facingMode : facing;
+    el.camVideo.classList.toggle('mirror', camFacing === 'user');
+    el.camFacing.textContent = facingLabel(camFacing);
+    el.camShoot.disabled = false;
+    el.camError.hidden = true;
+  }
+
+  function stopCameraStream() {
+    if (camStream) { camStream.getTracks().forEach((t) => t.stop()); camStream = null; }
+    el.camVideo.srcObject = null;
+  }
+
+  async function flipCamera() {
+    if (camBusy) return;
+    camBusy = true;
+    el.camFlip.disabled = true;
+    const previous = camFacing;
+    const target = camFacing === 'user' ? 'environment' : 'user';
+    try {
+      await startCamera(target);
+      toast(facingLabel(camFacing) + ' ready.', 'ok');
+    } catch (err) {
+      try { await startCamera(previous); } catch (_) { /* nothing left to fall back to */ }
+      showCamError(camErrorMessage(err) + ' Kept the ' + facingLabel(previous).toLowerCase() + '.', !camStream);
+    } finally {
+      camBusy = false;
+      el.camFlip.disabled = false;
+    }
+  }
+
+  function showCamError(msg, blocking) {
     el.camError.hidden = false;
     el.camError.textContent = msg;
-    el.camShoot.disabled = true;
+    if (blocking !== false) el.camShoot.disabled = true;
   }
 
   function closeCamera() {
-    if (camStream) { camStream.getTracks().forEach((t) => t.stop()); camStream = null; }
-    el.camVideo.srcObject = null;
+    stopCameraStream();
     el.cameraModal.hidden = true;
   }
 
@@ -652,11 +919,19 @@
     const v = el.camVideo;
     if (!v.videoWidth) return;
     const c = document.createElement('canvas');
-    c.width = v.videoWidth; c.height = v.videoHeight;
-    c.getContext('2d').drawImage(v, 0, 0);
-    const data = c.getContext('2d').getImageData(0, 0, c.width, c.height);
-    setImage(data, { name: 'camera-capture.png', size: 0, type: 'image/png', origW: c.width, origH: c.height, scaled: false });
+    c.width = v.videoWidth;
+    c.height = v.videoHeight;
+    const ctx = c.getContext('2d');
+    ctx.drawImage(v, 0, 0);
+    const data = ctx.getImageData(0, 0, c.width, c.height);
+    setImage(data, {
+      name: 'camera-' + (camFacing === 'user' ? 'front' : 'back') + '.png',
+      size: 0, type: 'image/png', origW: c.width, origH: c.height, scaled: false,
+      full: fullCanvasFrom(c, c.width, c.height)
+    });
+    const label = facingLabel(camFacing);
     closeCamera();
+    toast('Captured from the ' + label.toLowerCase() + '.', 'ok');
   }
 
   /* ------------------------------------------------ PWA */
@@ -720,58 +995,11 @@
     applyTheme(document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light');
   }
 
-  /* ------------------------------------------------ landing particles */
-  function startParticles() {
-    const canvas = el.fxCanvas;
-    if (!canvas || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const ctx = canvas.getContext('2d');
-    let w = 0, h = 0, dpr = Math.min(2, window.devicePixelRatio || 1);
-    const colors = ['#4f8cff', '#a855f7', '#22d3ee', '#f472b6'];
-    let dots = [];
-    let running = true;
-
-    function resize() {
-      w = canvas.clientWidth; h = canvas.clientHeight;
-      canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const count = Math.min(90, Math.round((w * h) / 18000));
-      dots = Array.from({ length: count }, () => ({
-        x: Math.random() * w, y: Math.random() * h,
-        r: Math.random() * 2.2 + 0.6,
-        vx: (Math.random() - 0.5) * 0.28, vy: (Math.random() - 0.5) * 0.28,
-        c: colors[Math.floor(Math.random() * colors.length)],
-        a: Math.random() * 0.5 + 0.25
-      }));
-    }
-    resize();
-    window.addEventListener('resize', resize);
-
-    function frame() {
-      if (!running) return;
-      if (el.landing.hidden) { requestAnimationFrame(frame); return; }
-      ctx.clearRect(0, 0, w, h);
-      for (const d of dots) {
-        d.x += d.vx; d.y += d.vy;
-        if (d.x < -10) d.x = w + 10; if (d.x > w + 10) d.x = -10;
-        if (d.y < -10) d.y = h + 10; if (d.y > h + 10) d.y = -10;
-        ctx.beginPath();
-        ctx.fillStyle = d.c;
-        ctx.globalAlpha = d.a;
-        ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.globalAlpha = 1;
-      requestAnimationFrame(frame);
-    }
-    requestAnimationFrame(frame);
-    state.particles = { stop: () => { running = false; } };
-  }
-
   /* ------------------------------------------------ screens */
   function showApp() {
     el.landing.hidden = true;
     el.app.hidden = false;
-    document.body.style.overflow = 'hidden';
+    document.body.style.overflow = '';
     window.scrollTo(0, 0);
     if (state.original) setTimeout(layout, 60);
   }
@@ -814,9 +1042,13 @@
     });
     el.cameraBtn.addEventListener('click', openCamera);
     el.replaceBtn.addEventListener('click', () => el.fileInput.click());
+    el.clearBtn.addEventListener('click', clearImage);
     el.camShoot.addEventListener('click', shoot);
+    el.camFlip.addEventListener('click', flipCamera);
     el.camClose.addEventListener('click', closeCamera);
     el.camCancel.addEventListener('click', closeCamera);
+    el.fullResPng.addEventListener('click', () => exportFullRes('png'));
+    el.fullResJpg.addEventListener('click', () => exportFullRes('jpg'));
     el.applyBtn.addEventListener('click', applyActive);
     const syncVisibility = () => {
       if (state.activeOp) refreshVisibility(state.activeOp, paramStore(state.activeOp));
@@ -910,26 +1142,46 @@
       if (f) loadImageFile(f);
     });
 
-    // before/after dragging
+    // before/after divider: draggable by hand (mouse, pen or touch), kept in sync with the slider
+    const frame = el.canvasFrame;
     let dragging = false;
-    const setFromEvent = (clientX) => {
-      const rect = el.canvasFrame.getBoundingClientRect();
+    const setFromClientX = (clientX) => {
+      const rect = frame.getBoundingClientRect();
+      if (!rect.width) return;
       const pct = ((clientX - rect.left) / rect.width) * 100;
       state.baPos = Math.max(0, Math.min(100, pct));
       updateCompare();
     };
-    el.baLine.addEventListener('pointerdown', (e) => {
+    const startDrag = (e) => {
+      if (!state.compare || (e.button !== undefined && e.button > 0)) return;
       dragging = true;
-      el.baLine.setPointerCapture(e.pointerId);
+      frame.classList.add('dragging');
+      try { frame.setPointerCapture(e.pointerId); } catch (_) { /* older browsers */ }
+      setFromClientX(e.clientX);
       e.preventDefault();
-    });
-    el.canvasFrame.addEventListener('pointerdown', (e) => {
+    };
+    const endDrag = (e) => {
+      if (!dragging) return;
+      dragging = false;
+      frame.classList.remove('dragging');
+      try { if (e && e.pointerId !== undefined) frame.releasePointerCapture(e.pointerId); } catch (_) { /* already released */ }
+    };
+    el.baLine.addEventListener('pointerdown', startDrag);
+    frame.addEventListener('pointerdown', (e) => {
       if (e.target === el.baLine || e.target.classList.contains('ba-knob')) return;
-      dragging = true;
-      setFromEvent(e.clientX);
+      startDrag(e);
     });
-    window.addEventListener('pointermove', (e) => { if (dragging) setFromEvent(e.clientX); });
-    window.addEventListener('pointerup', () => { dragging = false; });
+    frame.addEventListener('pointermove', (e) => { if (dragging) { setFromClientX(e.clientX); e.preventDefault(); } });
+    frame.addEventListener('pointerup', endDrag);
+    frame.addEventListener('pointercancel', endDrag);
+    window.addEventListener('pointerup', endDrag);
+    el.baLine.addEventListener('keydown', (e) => {
+      const step = e.shiftKey ? 10 : 1;
+      if (e.key === 'ArrowLeft') { state.baPos = Math.max(0, state.baPos - step); updateCompare(); e.preventDefault(); }
+      else if (e.key === 'ArrowRight') { state.baPos = Math.min(100, state.baPos + step); updateCompare(); e.preventDefault(); }
+      else if (e.key === 'Home') { state.baPos = 0; updateCompare(); e.preventDefault(); }
+      else if (e.key === 'End') { state.baPos = 100; updateCompare(); e.preventDefault(); }
+    });
 
     // ctrl + wheel zoom
     el.board.addEventListener('wheel', (e) => {
@@ -970,6 +1222,11 @@
       loadSecondImage,
       openCode,
       closeCode,
+      clearImage,
+      restoreCleared,
+      buildFullRes,
+      exportFullRes,
+      updateResult,
       currentCode: () => currentCode,
       showApp,
       showLanding,

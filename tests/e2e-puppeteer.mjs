@@ -12,6 +12,7 @@
  * Environment:
  *   BASE_URL   default http://127.0.0.1:8123
  *   IMAGE_1    first test photo   IMAGE_2   second photo (blend / subtract)
+ *   IMAGE_BIG  a photo above the 2600 px working limit, for the full-resolution export
  *   OUT_DIR    screenshots + report.json
  */
 import fs from 'node:fs';
@@ -23,6 +24,7 @@ const BASE = process.env.BASE_URL || 'http://127.0.0.1:8123';
 const OUT = process.env.OUT_DIR || './e2e-out';
 const IMG1 = process.env.IMAGE_1 || './sample1.jpg';
 const IMG2 = process.env.IMAGE_2 || './sample2.jpg';
+const IMG_BIG = process.env.IMAGE_BIG || '';
 const DL = path.join(OUT, 'downloads');
 
 fs.mkdirSync(OUT, { recursive: true });
@@ -54,6 +56,25 @@ const CASES = [
 ];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Width and height straight out of the PNG IHDR chunk. */
+function pngSize(file) {
+  const b = fs.readFileSync(file);
+  return { width: b.readUInt32BE(16), height: b.readUInt32BE(20) };
+}
+
+async function waitForDownload(dir, re, timeoutMs) {
+  const until = Date.now() + (timeoutMs || 60000);
+  while (Date.now() < until) {
+    const hit = fs.readdirSync(dir).find((f) => re.test(f) && !f.endsWith('.crdownload'));
+    if (hit) {
+      const size = fs.statSync(path.join(dir, hit)).size;
+      if (size > 1000) { await sleep(250); return hit; }
+    }
+    await sleep(300);
+  }
+  return null;
+}
 
 async function waitIdle(page) {
   await page.waitForFunction(() => {
@@ -96,10 +117,17 @@ try {
   const landing = await page.evaluate(() => ({
     title: document.querySelector('.hero-title').innerText.replace(/\s+/g, ' ').trim(),
     sub: document.querySelector('.hero-sub').innerText.trim(),
-    team: Array.from(document.querySelectorAll('.team-list li')).map((li) => li.innerText.trim()),
+    team: Array.from(document.querySelectorAll('.team-name')).map((n) => n.innerText.trim()),
+    teamVisible: Array.from(document.querySelectorAll('.team-name')).every((n) => n.offsetParent !== null && parseFloat(getComputedStyle(n).fontSize) >= 14),
     startVisible: !!document.getElementById('startBtn').offsetParent
   }));
-  report.checks.push({ name: 'landing content', pass: landing.title === 'PIXEL LAB' && /Explore the World of Digital Image Processing/.test(landing.sub) && landing.team.length === 3 && landing.startVisible, detail: JSON.stringify(landing) });
+  const teamOk = landing.team.length === 3 &&
+    landing.team[0] === 'Abdelrahman Mamoon' && landing.team[1] === 'Abdelrahman Elhoshy' && landing.team[2] === 'Yousef Hamed';
+  report.checks.push({
+    name: 'landing content, three prominent team names',
+    pass: landing.title === 'PIXEL LAB' && /digital image processing/i.test(landing.sub) && teamOk && landing.teamVisible && landing.startVisible,
+    detail: JSON.stringify(landing)
+  });
   await shot(page, '01-landing-desktop');
   await page.screenshot({ path: path.join(OUT, '01b-landing-full.png'), fullPage: true });
 
@@ -118,6 +146,28 @@ try {
     meta: document.getElementById('stageMeta').textContent
   }));
   report.checks.push({ name: 'image upload + empty state swap', pass: loaded.boardVisible && loaded.w > 0, detail: JSON.stringify(loaded) });
+
+  const resultPanel = await page.evaluate(() => {
+    const sec = document.getElementById('resultSection');
+    const canvas = document.getElementById('resultCanvas');
+    const img = PL.app.state.current;
+    return {
+      visible: !sec.hidden && sec.getBoundingClientRect().height > 100,
+      below: sec.getBoundingClientRect().top >= document.querySelector('.app-grid').getBoundingClientRect().bottom - 2,
+      canvasMatches: canvas.width === img.width && canvas.height === img.height,
+      meta: document.getElementById('resultMeta').innerText,
+      hint: document.getElementById('resultHint').innerText
+    };
+  });
+  report.checks.push({
+    name: 'result section below the workspace shows the processed image',
+    pass: resultPanel.visible && resultPanel.below && resultPanel.canvasMatches && /working copy/.test(resultPanel.meta),
+    detail: JSON.stringify(resultPanel)
+  });
+  await page.evaluate(() => document.getElementById('resultSection').scrollIntoView({ block: 'start' }));
+  await sleep(400);
+  await shot(page, '10-result-section');
+  await page.evaluate(() => window.scrollTo(0, 0));
   report.image = loaded;
 
   /* ---------------- all 19 operations ---------------- */
@@ -249,6 +299,53 @@ try {
   });
   report.checks.push({ name: 'before/after slider + compare toggle', pass: /20%/.test(compare.clip) && compare.line === '20%' && compare.off, detail: JSON.stringify(compare) });
 
+  /* ---------------- the divider is draggable by hand ---------------- */
+  const frameBox = await page.evaluate(() => {
+    const r = document.getElementById('canvasFrame').getBoundingClientRect();
+    return { x: r.x, y: r.y, w: r.width, h: r.height };
+  });
+  await page.mouse.move(frameBox.x + frameBox.w * 0.5, frameBox.y + frameBox.h * 0.5);
+  await page.mouse.down();
+  await page.mouse.move(frameBox.x + frameBox.w * 0.72, frameBox.y + frameBox.h * 0.5, { steps: 12 });
+  await page.mouse.up();
+  await sleep(150);
+  const drag = await page.evaluate(() => ({
+    baPos: Math.round(PL.app.state.baPos),
+    slider: Number(document.getElementById('baSlider').value),
+    line: document.getElementById('baLine').style.left,
+    clip: document.getElementById('cAfter').style.clipPath,
+    aria: document.getElementById('baLine').getAttribute('aria-valuenow')
+  }));
+  report.checks.push({
+    name: 'divider dragged with the mouse, slider stays in sync',
+    pass: drag.baPos > 62 && drag.baPos < 82 && Math.abs(drag.slider - drag.baPos) < 1 && /inset/.test(drag.clip) && drag.aria === String(drag.baPos),
+    detail: JSON.stringify(drag)
+  });
+  await shot(page, '03b-dashboard-divider-dragged');
+
+  /* ---------------- clear the canvas, then undo it ---------------- */
+  const cleared = await page.evaluate(() => {
+    document.getElementById('clearBtn').click();
+    return {
+      dropzone: !document.getElementById('dropzone').hidden,
+      boardHidden: document.getElementById('board').hidden,
+      resultHidden: document.getElementById('resultSection').hidden,
+      undoEnabled: !document.getElementById('undoBtn').disabled,
+      meta: document.getElementById('stageMeta').innerText
+    };
+  });
+  await sleep(200);
+  await shot(page, '03c-dashboard-cleared');
+  const restored = await page.evaluate(() => {
+    document.getElementById('undoBtn').click();
+    return { boardVisible: !document.getElementById('board').hidden, hasImage: !!PL.app.state.original, resultVisible: !document.getElementById('resultSection').hidden };
+  });
+  report.checks.push({
+    name: 'clear image returns to the empty canvas, undo brings it back',
+    pass: cleared.dropzone && cleared.boardHidden && cleared.resultHidden && cleared.undoEnabled && restored.boardVisible && restored.hasImage && restored.resultVisible,
+    detail: JSON.stringify({ cleared, restored })
+  });
+
   /* ---------------- downloads ---------------- */
   await page.click('#downloadBtn');
   await page.click('#downloadMenu button[data-fmt="png"]');
@@ -265,21 +362,88 @@ try {
     detail: files.map((f) => f + ' ' + fs.statSync(path.join(DL, f)).size + 'B').join(', ')
   });
 
+  /* ---------------- full-resolution export ---------------- */
+  if (IMG_BIG) {
+    const bigInput = await page.$('#fileInput');
+    await bigInput.uploadFile(path.resolve(IMG_BIG));
+    await page.waitForFunction(() => window.PL.app.state.original !== null, { timeout: 40000 });
+    await waitIdle(page);
+    const big = await page.evaluate(() => ({
+      working: PL.app.state.original.width + 'x' + PL.app.state.original.height,
+      full: PL.app.state.fullCanvas.width + 'x' + PL.app.state.fullCanvas.height,
+      hint: document.getElementById('resultHint').innerText
+    }));
+
+    // one operation, then measure the full-resolution rebuild against the maths
+    await page.evaluate(() => document.querySelector('.op-btn[data-op="complement"]').click());
+    await page.click('#applyBtn');
+    await waitIdle(page);
+    const stats = await page.evaluate(async () => {
+      const full = PL.app.state.fullCanvas;
+      const base = full.getContext('2d').getImageData(0, 0, full.width, full.height);
+      let m0 = 0;
+      for (let i = 0; i < base.data.length; i += 4) m0 += base.data[i];
+      m0 /= base.data.length / 4;
+      const out = await PL.app.buildFullRes();
+      let m1 = 0;
+      for (let i = 0; i < out.data.length; i += 4) m1 += out.data[i];
+      m1 /= out.data.length / 4;
+      return { w: out.width, h: out.height, originalMean: m0, resultMean: m1 };
+    });
+    const complementOk = Math.abs(stats.resultMean - (255 - stats.originalMean)) < 2;
+
+    // and the actual file on disk
+    const beforeCount = fs.readdirSync(DL).length;
+    await page.click('#fullResPng');
+    await page.waitForFunction(() => document.getElementById('resultBusy').hidden === true, { timeout: 120000 });
+    const fullFile = await waitForDownload(DL, /-full-.*\.png$/, 60000);
+    const fullDims = fullFile ? pngSize(path.join(DL, fullFile)) : null;
+    const fullBytes = fullFile ? fs.statSync(path.join(DL, fullFile)).size : 0;
+    report.checks.push({
+      name: 'full-resolution PNG is exported at the original pixel dimensions',
+      pass: !!fullFile && fullDims.width === 4200 && fullDims.height === 2800 && stats.w === 4200 && stats.h === 2800 && complementOk,
+      detail: JSON.stringify({ big, stats, fullFile, fullDims, fullBytes, filesBefore: beforeCount })
+    });
+    await page.evaluate(() => document.getElementById('resultSection').scrollIntoView({ block: 'start' }));
+    await sleep(300);
+    await shot(page, '10b-result-fullres');
+    await page.evaluate(() => window.scrollTo(0, 0));
+    // back to the small photo for the remaining checks
+    const backInput = await page.$('#fileInput');
+    await backInput.uploadFile(path.resolve(IMG1));
+    await page.waitForFunction(() => window.PL.app.state.original !== null, { timeout: 20000 });
+    await waitIdle(page);
+  }
+
   /* ---------------- camera ---------------- */
   const cam = await page.evaluate(async () => {
     document.getElementById('cameraBtn').click();
-    await new Promise((r) => setTimeout(r, 1200));
+    await new Promise((r) => setTimeout(r, 1800));
     const modal = !document.getElementById('cameraModal').hidden;
     const err = document.getElementById('camError').hidden ? '' : document.getElementById('camError').innerText;
-    const shootable = !document.getElementById('camShoot').disabled;
-    if (shootable) {
+    const firstLabel = document.getElementById('camFacing').innerText;
+    const firstShoot = !document.getElementById('camShoot').disabled;
+    document.getElementById('camFlip').click();
+    await new Promise((r) => setTimeout(r, 1800));
+    const secondLabel = document.getElementById('camFacing').innerText;
+    const secondShoot = !document.getElementById('camShoot').disabled;
+    const flipErr = document.getElementById('camError').hidden ? '' : document.getElementById('camError').innerText;
+    const live = document.getElementById('camVideo').videoWidth > 0;
+    let captured = false;
+    let capturedName = '';
+    if (secondShoot) {
       document.getElementById('camShoot').click();
-      await new Promise((r) => setTimeout(r, 500));
+      await new Promise((r) => setTimeout(r, 700));
+      captured = !!PL.app.state.original;
+      capturedName = PL.app.state.fileInfo ? PL.app.state.fileInfo.name : '';
     }
-    const closed = document.getElementById('cameraModal').hidden;
-    return { modal, err, shootable, closed };
+    return { modal, err, firstLabel, secondLabel, firstShoot, secondShoot, flipErr, live, captured, capturedName, closed: document.getElementById('cameraModal').hidden };
   });
-  report.checks.push({ name: 'camera modal opens and either captures or explains', pass: cam.modal && (cam.shootable || cam.err.length > 10), detail: JSON.stringify(cam) });
+  report.checks.push({
+    name: 'camera modal, front/back flip, capture',
+    pass: cam.modal && cam.firstShoot && cam.secondShoot && cam.firstLabel !== cam.secondLabel && cam.live && cam.captured && /camera-/.test(cam.capturedName) && cam.closed,
+    detail: JSON.stringify(cam)
+  });
 
   /* ---------------- PWA ---------------- */
   const pwa = await page.evaluate(async () => {
@@ -336,6 +500,37 @@ try {
   });
   await shot(mobile, '08-drawer-mobile');
   report.checks.push({ name: 'mobile layout, drawer and no horizontal overflow', pass: overflowX && drawer.open && drawer.scrim, detail: JSON.stringify({ overflowX, drawer }) });
+
+  // close the drawer, bring the canvas back on screen and drag the divider with a finger
+  await mobile.evaluate(() => document.getElementById('scrim').click());
+  await sleep(400);
+  await mobile.evaluate(() => document.getElementById('canvasFrame').scrollIntoView({ block: 'center' }));
+  await sleep(400);
+  const mBox = await mobile.evaluate(() => {
+    const r = document.getElementById('canvasFrame').getBoundingClientRect();
+    return { x: r.x, y: r.y, w: r.width, h: r.height };
+  });
+  const mcdp = await mobile.createCDPSession();
+  const sx = mBox.x + mBox.w * 0.5;
+  const sy = mBox.y + mBox.h * 0.5;
+  await mcdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: sx, y: sy }] });
+  for (let i = 1; i <= 8; i++) {
+    await mcdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: sx + i * (mBox.w * 0.02), y: sy }] });
+    await sleep(40);
+  }
+  await mcdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await sleep(200);
+  const touchDrag = await mobile.evaluate(() => ({
+    baPos: Math.round(PL.app.state.baPos),
+    slider: Number(document.getElementById('baSlider').value),
+    line: document.getElementById('baLine').style.left
+  }));
+  report.checks.push({
+    name: 'divider dragged by touch on the phone viewport',
+    pass: touchDrag.baPos > 55 && Math.abs(touchDrag.slider - touchDrag.baPos) < 1,
+    detail: JSON.stringify(touchDrag)
+  });
+  await shot(mobile, '08b-dashboard-mobile-divider');
 
   /* ---------------- algorithm tests page ---------------- */
   const algo = await browser.newPage();

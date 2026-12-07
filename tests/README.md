@@ -36,13 +36,19 @@ The page prints `N passed · M failed` and exposes `window.__TEST_RESULTS` for a
 npm i puppeteer-core
 CHROME_PATH=/usr/bin/google-chrome \
 BASE_URL=http://127.0.0.1:8000 \
-IMAGE_1=./sample1.jpg IMAGE_2=./sample2.jpg \
+IMAGE_1=./sample1.jpg IMAGE_2=./sample2.jpg IMAGE_BIG=./sample-large.jpg \
 OUT_DIR=./e2e-out \
 node e2e-puppeteer.mjs
 ```
 
 It drives real Chromium: landing page, upload, all 19 operations through the real controls, all 19 SHOW CODE panels,
-undo, reset, zoom, the before/after slider, PNG/JPG download, the camera path, the manifest and service worker, and a
-390 px phone viewport. Screenshots and `report.json` are written to `OUT_DIR`.
+undo, reset, zoom, the before/after slider, the divider dragged with a mouse and with a touch pointer, clear image +
+undo, the result section, working-size PNG/JPG download, the full-resolution export, the camera dialog including the
+front/back flip, the manifest and service worker, and a 390 px phone viewport. Screenshots and `report.json` are
+written to `OUT_DIR`.
+
+`IMAGE_BIG` is optional. When it is set it must be a **4200 × 2800** photo: the suite uses it to prove that the
+full-resolution export really writes a PNG at the original pixel dimensions (the file's IHDR is read back) and that
+the exported pixels are the expected transformation of the source.
 
 Bring your own test photos; they are deliberately not shipped in the project archive.

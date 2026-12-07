@@ -32,29 +32,39 @@ PIXEL LAB is a university project built as a real product rather than a mockup:
 
 - the image processing is implemented **for real** in JavaScript, operating on `ImageData` pixel buffers with typed arrays;
 - every operation has its own controls, its own explanation and its own Python reference implementation;
-- the interface is a single-page app with an animated landing page and a three-panel studio (operations, workspace, details);
+- the interface is a single-page app with a calm editorial landing page and a three-panel studio (operations, workspace, details), plus a result section that scrolls in below it;
 - the whole thing is a **PWA**: it installs, it opens offline, and it never needs a server.
 
 ## Features
 
-**Landing page** — dark premium layout, animated particle field, drifting RGB channels, glassmorphism cards and an
-animated reveal of the three team members. The **START** button transitions into the studio.
+**Landing page** — a calm, editorial layout: one entrance reveal, a real screenshot of the studio, generous spacing
+and no looping animation. A "Built by" band gives the three team members full-size name cards, and the **START**
+button transitions into the studio.
 
 **Studio**
 
 | Area | What it does |
 | --- | --- |
 | Left sidebar | All 19 operations grouped into the five course categories, scrollable, fixed |
-| Centre workspace | Original / processed canvases, draggable before/after slider, zoom in / fit / reset, dimensions and file info, undo, reset to original |
+| Centre workspace | Original / processed canvases, a before/after divider you can drag with the mouse, a pen or a finger (kept in sync with the slider), zoom in / fit / reset, dimensions and file info, replace image, **clear image**, undo, reset to original |
 | Right panel | The operation's controls, a live parameter readout, the result note, histogram charts, the educational tabs and the **SHOW PYTHON CODE** button |
+| Result section | Below the workspace: the processed image shown large, the working and original pixel sizes, and the **full-resolution** PNG / JPG export |
 
 **Input** — file picker, drag and drop onto the workspace, paste from the clipboard, or camera capture through
-`getUserMedia`. JPG / PNG / WEBP are accepted. A clear message appears when the camera is unavailable (no device,
-permission denied, or the page is not served over HTTPS).
+`getUserMedia` with a **front / back camera flip** inside the capture dialog. JPG / PNG / WEBP are accepted. A clear
+message appears when a camera is unavailable (no device, permission denied, or the page is not served over HTTPS).
+**Clear image** empties the canvas in one click and **Undo** brings the image straight back.
 
-**Output** — download the current result as PNG (lossless) or JPG, or download the Python file straight from the code
-viewer. Operations always apply to the *current* result so they chain, and a "Start from original" switch applies the
-next operation to the untouched original instead. The original is never overwritten.
+**Output** — two sizes, both labelled in the interface:
+
+- **working size**: the PNG (lossless) or JPG in the top-bar menu, saved at the resolution the studio is working on
+  (capped at 2600 px on the long side);
+- **full resolution**: the buttons in the result section re-run the recorded operation chain on the untouched original
+  pixels and export at the original pixel dimensions. It runs behind a loading indicator, and the panel says when a
+  very large image will take longer.
+
+Operations always apply to the *current* result so they chain, and a "Start from original" switch applies the next
+operation to the untouched original instead. The original is never overwritten.
 
 **Educational** — for every operation: definition, how it works, the mathematical formula, practical use, and the
 Python code.
@@ -109,6 +119,7 @@ pixel-lab/
 ├── service-worker.js           # app-shell cache
 ├── README.md
 ├── assets/
+│   ├── preview-studio.jpg      # studio screenshot used on the landing page
 │   └── icons/                  # 192, 512, maskable 512, favicon
 ├── css/
 │   ├── base.css                # design tokens, buttons, switches, modals, toast
@@ -200,8 +211,10 @@ Notes:
   average vs explicit box sum, Otsu on a bimodal image, dithering mean preservation, and more). It also verifies that
   no filter mutates its input and that all 19 Python generators produce real code.
 - `tests/e2e-puppeteer.mjs` — optional end-to-end run in headless Chromium: uploads a photo, applies all 19 operations
-  through the real controls, opens all 19 code panels, and exercises undo, reset, zoom, the before/after slider,
-  PNG/JPG download, the camera path, the manifest and service worker, plus a phone-sized viewport.
+  through the real controls, opens all 19 code panels, and exercises undo, reset, zoom, the before/after slider, the
+  divider dragged with both a mouse and a touch pointer, clear image + undo, the result section, working-size PNG/JPG
+  download, the full-resolution export (the exported PNG is opened and its pixel dimensions compared with the source),
+  the camera dialog with a front/back flip, the manifest and service worker, plus a phone-sized viewport.
 
 See `tests/README.md` for the exact commands.
 
@@ -211,9 +224,13 @@ See `tests/README.md` for the exact commands.
 
 ![Landing page](docs/screenshots/landing.jpg)
 
-**Studio with a filter applied**
+**Studio with a filter applied and the divider dragged**
 
 ![Studio](docs/screenshots/dashboard.jpg)
+
+**Result section with the full-resolution export**
+
+![Result section](docs/screenshots/result.jpg)
 
 **Python code viewer**
 
@@ -233,8 +250,9 @@ See `tests/README.md` for the exact commands.
 
 - **No backend.** All processing happens in the browser, which is also why the app deploys to GitHub Pages without any
   server configuration.
-- **Large images are downscaled.** Anything above 2600 px on its longest side is resized on import to keep the typed
-  arrays inside a safe memory budget; the workspace shows the original dimensions when this happens.
+- **Large images are downscaled for the workspace.** Anything above 2600 px on its longest side is resized on import
+  to keep the typed arrays inside a safe memory budget; the workspace shows the original dimensions when this happens,
+  and the full-resolution export re-runs the operations on the untouched original instead of upscaling the preview.
 - **Morphology outputs grayscale.** Dilation, erosion, opening and closing are single-channel operations, so the result
   is grayscale even if the input was colour.
 - **Blend and subtract resize the second image.** Pixel-wise arithmetic needs matching grids, so a second image with a

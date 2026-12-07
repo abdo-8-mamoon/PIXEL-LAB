@@ -2,7 +2,8 @@
    PIXEL LAB — app.css  (dashboard / studio)
    ============================================================ */
 
-.app { height: 100dvh; display: flex; flex-direction: column; background: var(--bg); overflow: hidden; }
+.app { min-height: 100dvh; display: flex; flex-direction: column; background: var(--bg); }
+/* the studio fills the first screen; the result section scrolls in below it */
 
 /* ---------------- top bar ---------------- */
 .topbar {
@@ -35,7 +36,7 @@
 
 /* ---------------- grid ---------------- */
 .app-grid {
-  flex: 1; min-height: 0; display: grid;
+  flex: none; height: calc(100dvh - var(--header-h)); min-height: 420px; display: grid;
   grid-template-columns: 268px minmax(0, 1fr) 390px;
   grid-template-areas: "side stage panel";
 }
@@ -100,7 +101,7 @@
   .stage-bar { row-gap: 7px; }
   .stage-meta { order: 3; flex: 1 1 100%; white-space: normal; line-height: 1.4; }
 }
-.stage-actions { display: flex; align-items: center; gap: 6px; }
+.stage-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 
 .viewer { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; }
 .board { width: 100%; height: 100%; overflow: auto; display: grid; place-items: center; padding: 20px; }
@@ -114,14 +115,27 @@
 .canvas-frame.compare-off #cAfter { clip-path: none !important; }
 .canvas-frame.compare-off #cBefore, .canvas-frame.compare-off .ba-line { display: none; }
 
-.ba-line { position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; margin-left: -1px; background: rgba(255, 255, 255, 0.9);
-  box-shadow: 0 0 18px rgba(0, 0, 0, 0.6); cursor: ew-resize; z-index: 3; }
+/* the divider is a 44 px invisible grab strip so it can be dragged by hand
+   (mouse, pen or touch); the visible line is drawn by ::before */
+.ba-line {
+  position: absolute; top: 0; bottom: 0; left: 50%; width: 44px; margin-left: -22px;
+  z-index: 3; cursor: ew-resize; touch-action: none; outline-offset: -4px;
+}
+.ba-line::before {
+  content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; margin-left: -1px;
+  background: rgba(255, 255, 255, 0.92); box-shadow: 0 0 18px rgba(0, 0, 0, 0.6);
+}
+.ba-line:focus-visible { outline: 2px solid var(--accent); }
+.canvas-frame.dragging .ba-line::before { background: #fff; box-shadow: 0 0 22px rgba(120, 160, 255, 0.85); }
 .ba-knob {
   position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
-  width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center;
+  width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center;
   background: rgba(10, 16, 32, 0.85); border: 1px solid rgba(255, 255, 255, 0.7); color: #fff; font-size: 13px;
   backdrop-filter: blur(4px); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+  transition: transform 0.15s ease, background 0.15s ease;
 }
+.canvas-frame.dragging .ba-knob { transform: translate(-50%, -50%) scale(1.12); background: rgba(79, 140, 255, 0.95); }
+.canvas-frame.dragging { cursor: ew-resize; }
 .tag {
   position: absolute; top: 10px; z-index: 4; font-size: 9.5px; letter-spacing: 0.14em; font-weight: 700;
   padding: 3px 8px; border-radius: 6px; background: rgba(6, 10, 20, 0.72); color: #dfe8ff;
@@ -253,13 +267,84 @@
 .cam-error { color: var(--danger); font-size: 12px; flex: 1 1 100%; line-height: 1.5; }
 .cam-actions { display: flex; gap: 10px; margin-left: auto; }
 
+
+/* ---------------- clear-image button ---------------- */
+.btn-danger-ghost { border-color: rgba(248, 113, 113, 0.32); color: #f9b4b4; }
+.btn-danger-ghost:hover { border-color: rgba(248, 113, 113, 0.6); background: rgba(248, 113, 113, 0.12); color: #fff; }
+:root[data-theme="light"] .btn-danger-ghost { color: #b42318; }
+
+/* ---------------- camera facing badge ---------------- */
+.cam-stage { position: relative; }
+.cam-facing {
+  position: absolute; left: 12px; bottom: 12px; font-size: 10.5px; letter-spacing: 0.12em;
+  text-transform: uppercase; font-weight: 700; color: #dfe8ff;
+  background: rgba(6, 10, 20, 0.72); border: 1px solid rgba(255, 255, 255, 0.16);
+  padding: 4px 9px; border-radius: 6px; backdrop-filter: blur(4px); pointer-events: none;
+}
+#camVideo.mirror { transform: scaleX(-1); }
+
+/* ---------------- result section ---------------- */
+.result {
+  flex: none; border-top: 1px solid var(--stroke);
+  background:
+    radial-gradient(900px 420px at 76% 0%, rgba(79, 140, 255, 0.08), transparent 62%),
+    var(--bg-2);
+  padding: clamp(26px, 3.4vw, 44px) clamp(16px, 4vw, 56px) clamp(40px, 5vw, 64px);
+}
+.result-head {
+  max-width: 1180px; margin: 0 auto 18px; display: flex; align-items: flex-end;
+  justify-content: space-between; gap: 18px; flex-wrap: wrap;
+}
+.result-titles .eyebrow {
+  font-size: 10.5px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--muted); font-weight: 700;
+}
+.result-titles h2 { font-size: clamp(19px, 2.1vw, 24px); margin-top: 4px; letter-spacing: -0.02em; }
+.result-meta { margin-top: 6px; font-size: 12px; color: var(--muted); font-family: var(--mono); }
+.result-actions { display: flex; flex-wrap: wrap; gap: 9px; }
+.result-actions .btn { flex-direction: column; gap: 1px; padding: 9px 16px; line-height: 1.3; }
+.result-actions .btn-label { font-size: 13px; font-weight: 600; }
+.result-actions .btn-sub { font-size: 10.5px; opacity: 0.75; font-family: var(--mono); letter-spacing: 0.02em; }
+
+.result-figure {
+  position: relative; max-width: 1180px; margin: 0 auto; padding: 14px;
+  border-radius: var(--radius); border: 1px solid var(--stroke);
+  background-color: rgba(6, 10, 20, 0.55);
+  background-image:
+    linear-gradient(45deg, rgba(255, 255, 255, 0.03) 25%, transparent 25%, transparent 75%, rgba(255, 255, 255, 0.03) 75%),
+    linear-gradient(45deg, rgba(255, 255, 255, 0.03) 25%, transparent 25%, transparent 75%, rgba(255, 255, 255, 0.03) 75%);
+  background-size: 22px 22px, 22px 22px;
+  background-position: 0 0, 11px 11px;
+  display: grid; place-items: center;
+}
+:root[data-theme="light"] .result-figure { background-color: rgba(13, 20, 36, 0.04); }
+#resultCanvas {
+  display: block; max-width: 100%; max-height: 68vh; width: auto; height: auto;
+  border-radius: 8px; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+  background: #05080f;
+}
+.result-figure figcaption {
+  position: absolute; right: 22px; bottom: 22px; font-size: 10.5px; letter-spacing: 0.1em;
+  text-transform: uppercase; color: #dfe8ff; background: rgba(6, 10, 20, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.16); padding: 4px 9px; border-radius: 6px;
+  backdrop-filter: blur(4px); pointer-events: none;
+}
+.result-busy {
+  position: absolute; inset: 0; display: grid; place-items: center; gap: 12px; align-content: center;
+  background: rgba(6, 10, 20, 0.72); backdrop-filter: blur(3px); border-radius: var(--radius); z-index: 2;
+}
+.result-busy p { font-size: 12.5px; color: var(--text-dim); letter-spacing: 0.02em; text-align: center; max-width: 32ch; }
+.result-foot { max-width: 1180px; margin: 14px auto 0; display: grid; gap: 6px; }
+.result-note { font-size: 12.5px; color: var(--text-dim); line-height: 1.65; }
+.result-hint { font-size: 11.5px; color: var(--muted); line-height: 1.6; }
+.result-hint b { color: var(--text-dim); }
+
 /* ---------------- misc ---------------- */
 .only-mobile { display: none; }
 .scrim { display: none; }
 
 @media (max-width: 1180px) {
-  .app-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "stage" "panel"; }
-  .stage { min-height: 58vh; }
+  .app-grid { height: auto; min-height: 0; grid-template-columns: minmax(0, 1fr); grid-template-areas: "stage" "panel"; }
+  .stage { min-height: 58vh; height: 62vh; }
   .panel { border-left: 0; border-top: 1px solid var(--stroke); }
   .panel-body { padding-bottom: 40px; }
   .sidebar {
@@ -291,6 +376,9 @@
   .brand.small .brand-text { display: none; }
   .file-chip { display: none; }
   .stage-bar, .stage-foot { padding: 8px 10px; gap: 8px; }
+  #zoomReset { display: none; }
+  .stage-actions { gap: 5px; }
+  .stage-actions .btn-xs { padding: 6px 8px; font-size: 11.5px; }
   .stage-meta { font-size: 10.5px; flex-basis: 100%; order: 3; }
   .board { padding: 10px; }
   .history-chips { justify-content: flex-start; flex-basis: 100%; }
