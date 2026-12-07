@@ -1,46 +1,282 @@
-<!doctype html>
-<html lang="en">
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#080d1b"><meta name="description" content="PIXEL LAB — Interactive Image Processing Studio">
-<link rel="manifest" href="manifest.json"><link rel="icon" href="assets/icons/icon.svg">
-<link rel="stylesheet" href="css/style.css">
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>PIXEL LAB — Image Processing Studio</title>
+<meta name="description" content="PIXEL LAB is an interactive image processing studio: 19 classical digital image processing operations with live before/after preview and Python reference code for each one." />
+<meta name="theme-color" content="#070b18" />
+<link rel="manifest" href="manifest.json" />
+<link rel="icon" href="assets/icons/favicon.svg" type="image/svg+xml" />
+<link rel="apple-touch-icon" href="assets/icons/icon-192.png" />
+<link rel="stylesheet" href="css/base.css" />
+<link rel="stylesheet" href="css/landing.css" />
+<link rel="stylesheet" href="css/app.css" />
 </head>
 <body>
-<section id="landing" class="landing">
-  <div class="grid-glow"></div><div class="orb orb-a"></div><div class="orb orb-b"></div>
-  <nav class="landing-nav"><div class="brand"><span class="brand-mark">P</span> PIXEL<span>LAB</span></div><span class="eyebrow">IMAGE PROCESSING STUDIO</span></nav>
-  <main class="hero">
-    <div class="hero-copy"><div class="pill"><i></i> A hands-on computer vision lab</div>
-      <h1>See images<br><span> differently.</span></h1>
-      <p>Explore the world of digital image processing. Experiment with real algorithms, compare results, and learn the mathematics behind every transformation.</p>
-      <button id="startBtn" class="primary-btn">Launch Studio <b>↗</b></button>
-      <div class="team"><span>BUILT BY</span><strong>Abdelrahman Mamoon</strong><strong>Abdelrahman Elhoshy</strong><strong>Yousef Hamed</strong></div>
+
+<!-- ============================ LANDING ============================ -->
+<div class="landing" id="landing">
+  <canvas class="fx-canvas" id="fxCanvas" aria-hidden="true"></canvas>
+  <div class="aurora" aria-hidden="true"><span class="a1"></span><span class="a2"></span><span class="a3"></span></div>
+
+  <header class="site-head">
+    <div class="brand">
+      <span class="brand-mark">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2" opacity=".55"/><rect x="3" y="13" width="8" height="8" rx="2" opacity=".55"/><rect x="13" y="13" width="8" height="8" rx="2" opacity=".85"/></svg>
+      </span>
+      <span class="brand-text">PIXEL<b>LAB</b></span>
     </div>
-    <div class="hero-art"><div class="art-frame"><div class="art-top"><span>LIVE PREVIEW</span><span class="live-dot">● PROCESSING</span></div><div class="art-image"><div class="mountain"></div><div class="sun"></div><div class="scan-line"></div><div class="pixel p1"></div><div class="pixel p2"></div><div class="pixel p3"></div></div><div class="art-stats"><div><small>COLOR CHANNELS</small><b>RGB / HSV</b></div><div><small>FILTER LIBRARY</small><b>19 OPERATIONS</b></div><div><small>PROCESSING</small><b>100% LOCAL</b></div></div></div><div class="float-tag tag-one">01 / ENHANCE</div><div class="float-tag tag-two">02 / TRANSFORM</div></div>
-  </main><div class="landing-foot">LEARN · EXPERIMENT · EXPLORE <span>NO IMAGE UPLOADS TO SERVERS</span></div>
-</section>
+    <div class="head-actions">
+      <button class="btn btn-ghost btn-sm" id="installBtnLanding" hidden>Install App</button>
+      <button class="icon-btn" id="themeBtnLanding" aria-label="Toggle theme" title="Toggle theme">☾</button>
+    </div>
+  </header>
 
-<div id="app" class="app hidden">
-<header class="topbar"><div class="brand"><span class="brand-mark">P</span> PIXEL<span>LAB</span></div><div class="top-actions">
-<button id="homeBtn" class="ghost">⌂ <span>Home</span></button><button id="resetBtn" class="ghost">↺ <span>Reset</span></button>
-<button id="downloadBtn" class="ghost" disabled>↓ <span>Download</span></button><button id="themeBtn" class="ghost">☼</button><button id="installBtn" class="install-btn" hidden>Install App</button></div></header>
-<div class="layout">
-<aside class="sidebar" id="sidebar"><div class="side-head"><span>TOOLKIT</span><button id="closeSidebar" class="mobile-only">×</button></div><div id="toolGroups"></div>
-<div class="side-note"><span class="shield">◆</span><div><b>Private by design</b><small>Your images stay on this device.</small></div></div></aside>
-<main class="workspace">
-<div class="workspace-head"><div><div class="eyebrow">WORKSPACE / IMAGE LAB</div><h2 id="workspaceTitle">Your creative workspace</h2><p id="workspaceSub">Upload an image to begin exploring image processing.</p></div><button id="menuBtn" class="ghost mobile-only">☰ Tools</button></div>
-<div id="dropzone" class="dropzone"><div class="upload-icon">↑</div><h3>Drop an image to get started</h3><p>or choose a file from your device · JPG, PNG, WEBP</p><div class="upload-actions"><label class="primary-btn">Choose image<input id="fileInput" type="file" accept="image/jpeg,image/png,image/webp"></label><button id="cameraBtn" class="secondary-btn">Use camera</button></div><small>Images are processed locally in your browser.</small></div>
-<div id="editor" class="editor hidden">
-<div class="toolbar"><div class="file-meta" id="fileMeta">No image</div><div class="view-actions"><button id="undoBtn" class="small-btn" disabled>↶ Undo</button><button id="originalBtn" class="small-btn">Original</button><button id="zoomOut" class="small-btn">−</button><span id="zoomLabel">100%</span><button id="zoomIn" class="small-btn">+</button><button id="fitBtn" class="small-btn">Fit</button></div></div>
-<div class="compare-grid"><section class="preview-card"><div class="preview-label">ORIGINAL <span>INPUT</span></div><div class="canvas-wrap"><canvas id="originalCanvas"></canvas></div></section><section class="preview-card active-preview"><div class="preview-label">PROCESSED <span id="processedBadge">READY</span></div><div class="canvas-wrap"><canvas id="resultCanvas"></canvas></div></section></div>
-<div class="operation-panel"><div class="operation-title"><div><div class="eyebrow">SELECTED OPERATION</div><h3 id="operationName">Ready to process</h3></div><button id="showCodeBtn" class="secondary-btn" disabled>〈〉 Show Python Code</button></div><p id="operationDescription">Choose any operation from the toolkit to see its explanation and controls.</p><div id="controls" class="controls"><span class="muted">No operation selected.</span></div><div class="panel-bottom"><span id="statusText">Ready</span><button id="applyBtn" class="primary-btn" disabled>Apply operation <b>→</b></button></div></div>
-<div class="history-panel"><div class="section-heading"><h3>Processing history</h3><button id="clearHistory" class="text-btn">Clear history</button></div><div id="historyList" class="history-list"><span class="muted">Your edits will appear here.</span></div></div>
+  <main class="hero">
+    <div class="hero-left">
+      <span class="pill"><i class="dot"></i> University Image Processing Project</span>
+      <h1 class="hero-title"><span class="t1">PIXEL</span><span class="t2 grad">LAB</span></h1>
+      <p class="hero-sub">Explore the World of Digital Image Processing</p>
+      <p class="hero-desc">An Interactive Image Processing Studio — Learn, Experiment and Visualize the Core Algorithms of Digital Image Processing, Right in Your Browser.</p>
+      <div class="hero-cta">
+        <button class="btn btn-primary btn-lg" id="startBtn">
+          <span>START</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h12M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <a class="btn btn-ghost btn-lg" href="#features">See what's inside</a>
+      </div>
+      <div class="team">
+        <span class="team-label">Developed by</span>
+        <ul class="team-list">
+          <li class="reveal" style="--i:0"><span>Abdelrahman Mamoon</span></li>
+          <li class="reveal" style="--i:1"><span>Abdelrahman Elhoshy</span></li>
+          <li class="reveal" style="--i:2"><span>Yousef Hamed</span></li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="hero-right">
+      <div class="stage-card">
+        <div class="rgb-stage" aria-hidden="true">
+          <span class="channel ch-r"></span>
+          <span class="channel ch-g"></span>
+          <span class="channel ch-b"></span>
+          <span class="ch-label l-r">R</span>
+          <span class="ch-label l-g">G</span>
+          <span class="ch-label l-b">B</span>
+        </div>
+        <div class="pipeline" aria-hidden="true">
+          <div class="pipe-step"><span class="dot d1"></span>Grayscale</div>
+          <div class="pipe-arrow">→</div>
+          <div class="pipe-step"><span class="dot d2"></span>Gaussian</div>
+          <div class="pipe-arrow">→</div>
+          <div class="pipe-step"><span class="dot d3"></span>Otsu</div>
+        </div>
+        <div class="scan-lines" aria-hidden="true"></div>
+      </div>
+      <div class="hero-badges">
+        <span class="badge"><b>19</b> operations</span>
+        <span class="badge"><b>5</b> categories</span>
+        <span class="badge"><b>100%</b> in-browser</span>
+      </div>
+    </div>
+  </main>
+
+  <section class="features" id="features">
+    <article class="feature">
+      <div class="f-icon">◧</div>
+      <h3>19 Real Algorithms</h3>
+      <p>Point operations, histograms, spatial filtering, morphology and advanced techniques, all implemented with the Canvas API and typed arrays.</p>
+    </article>
+    <article class="feature">
+      <div class="f-icon">⌘</div>
+      <h3>Python Reference Code</h3>
+      <p>Every operation ships with the matching OpenCV + NumPy implementation, generated with the parameters you are using.</p>
+    </article>
+    <article class="feature">
+      <div class="f-icon">⚡</div>
+      <h3>Instant Comparison</h3>
+      <p>Original and processed images side by side with a draggable before/after slider, zoom, undo and a full operation history.</p>
+    </article>
+    <article class="feature">
+      <div class="f-icon">🔒</div>
+      <h3>Private by Design</h3>
+      <p>Images are processed on your own device and never uploaded. No server, no account, installable as a PWA.</p>
+    </article>
+  </section>
+
+  <footer class="site-foot">
+    <span>PIXEL LAB — Image Processing Studio</span>
+    <span class="foot-dot">•</span>
+    <span>Abdelrahman Mamoon · Abdelrahman Elhoshy · Yousef Hamed</span>
+  </footer>
 </div>
-</main></div></div>
 
-<div id="codeModal" class="modal hidden"><div class="modal-card"><div class="modal-head"><div><span class="eyebrow">PYTHON REFERENCE</span><h3 id="codeTitle">Operation code</h3></div><div><button id="copyCode" class="secondary-btn">Copy code</button><button id="closeCode" class="icon-btn">×</button></div></div><pre><code id="codeContent"></code></pre><div class="modal-foot">OpenCV + NumPy · Educational implementation</div></div></div>
-<div id="cameraModal" class="modal hidden"><div class="modal-card camera-card"><div class="modal-head"><h3>Capture an image</h3><button id="closeCamera" class="icon-btn">×</button></div><video id="cameraVideo" autoplay playsinline></video><div class="modal-foot"><button id="captureBtn" class="primary-btn">Capture photo</button></div></div></div>
-<div id="toast" class="toast"></div><script src="js/filters/algorithms.js"></script><script src="js/app.js"></script>
-</body></html>
+<!-- ============================== APP ============================== -->
+<div class="app" id="app" hidden>
+  <header class="topbar">
+    <button class="icon-btn only-mobile" id="menuBtn" aria-label="Open operations menu">☰</button>
+    <div class="brand small">
+      <span class="brand-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2" opacity=".55"/><rect x="3" y="13" width="8" height="8" rx="2" opacity=".55"/><rect x="13" y="13" width="8" height="8" rx="2" opacity=".85"/></svg></span>
+      <span class="brand-text">PIXEL<b>LAB</b></span>
+    </div>
+    <div class="topbar-mid"><span class="file-chip" id="fileChip" hidden></span></div>
+    <div class="topbar-actions">
+      <button class="btn btn-sm btn-ghost" id="homeBtn" title="Back to the landing page">Home</button>
+      <button class="btn btn-sm btn-ghost" id="resetBtn">Reset</button>
+      <div class="menu-wrap">
+        <button class="btn btn-sm btn-ghost" id="downloadBtn" aria-haspopup="true" aria-expanded="false" title="Download the processed image">Download ▾</button>
+        <div class="menu" id="downloadMenu" hidden>
+          <button type="button" data-fmt="png">Download PNG <small>lossless</small></button>
+          <button type="button" data-fmt="jpg">Download JPG <small>smaller</small></button>
+        </div>
+      </div>
+      <button class="icon-btn" id="themeBtn" aria-label="Toggle theme" title="Toggle theme">☾</button>
+      <button class="btn btn-sm btn-primary" id="installBtn" title="Install PIXEL LAB" hidden>Install App</button>
+    </div>
+  </header>
+
+  <div class="app-grid">
+    <aside class="sidebar" id="sidebar">
+      <div class="side-head"><span>Operations</span><span class="count" id="opCount">19</span></div>
+      <nav class="op-nav" id="opNav"></nav>
+      <div class="side-foot">Images never leave your device.</div>
+    </aside>
+
+    <main class="stage">
+      <div class="stage-bar">
+        <div class="zoom-group">
+          <button class="icon-btn" id="zoomOut" aria-label="Zoom out">−</button>
+          <button class="btn btn-xs" id="zoomFit">Fit</button>
+          <button class="icon-btn" id="zoomIn" aria-label="Zoom in">+</button>
+          <span class="zoom-val" id="zoomVal">100%</span>
+          <button class="btn btn-xs" id="zoomReset">Reset zoom</button>
+        </div>
+        <div class="stage-meta" id="stageMeta">No image loaded</div>
+        <div class="stage-actions">
+          <button class="btn btn-xs" id="replaceBtn" title="Load a different image">Replace image</button>
+          <button class="btn btn-xs" id="undoBtn" disabled>Undo</button>
+          <button class="btn btn-xs" id="resetOriginalBtn" disabled>Reset to original</button>
+        </div>
+      </div>
+
+      <div class="viewer" id="viewer">
+        <div class="dropzone" id="dropzone">
+          <div class="dz-inner">
+            <div class="dz-icon">⤒</div>
+            <h3>Drop an image here</h3>
+            <p>PNG, JPG or WEBP · processed locally, never uploaded</p>
+            <div class="dz-actions">
+              <button class="btn btn-primary" id="pickBtn">Choose file</button>
+              <button class="btn btn-ghost" id="cameraBtn">Use camera</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="board" id="board" hidden>
+          <div class="canvas-frame" id="canvasFrame">
+            <canvas id="cBefore"></canvas>
+            <canvas id="cAfter"></canvas>
+            <div class="ba-line" id="baLine"><span class="ba-knob">⇄</span></div>
+            <span class="tag tag-before">ORIGINAL</span>
+            <span class="tag tag-after">PROCESSED</span>
+          </div>
+        </div>
+
+        <div class="loader" id="loader" hidden><div class="spinner"></div><p id="loaderText">Processing…</p></div>
+      </div>
+
+      <div class="stage-foot">
+        <label class="switch"><input type="checkbox" id="compareToggle" checked /><span></span>Compare</label>
+        <input type="range" id="baSlider" class="ba-slider" min="0" max="100" value="50" aria-label="Before / after slider" />
+        <div class="history-chips" id="historyChips"></div>
+      </div>
+    </main>
+
+    <aside class="panel" id="panel">
+      <div class="panel-empty" id="panelEmpty">
+        <div class="pe-icon">◨</div>
+        <p>Pick an operation from the sidebar.</p>
+        <small>Each one has its own controls, an explanation and the matching Python code.</small>
+      </div>
+      <div class="panel-body" id="panelBody" hidden>
+        <div class="op-head">
+          <span class="op-num" id="opNum">01</span>
+          <div class="op-title-wrap"><h2 id="opName">—</h2><p id="opCat">—</p></div>
+          <button class="icon-btn close-panel only-mobile" id="closePanel" aria-label="Close">✕</button>
+        </div>
+        <p class="op-desc" id="opDesc"></p>
+        <div class="controls" id="controls"></div>
+        <div class="apply-row">
+          <label class="switch small"><input type="checkbox" id="fromOriginal" /><span></span>Start from original</label>
+          <button class="btn btn-primary" id="applyBtn">Apply</button>
+        </div>
+        <div class="note" id="note" hidden></div>
+        <div class="charts" id="charts" hidden></div>
+        <div class="edu">
+          <div class="edu-tabs" id="eduTabs">
+            <button type="button" data-tab="definition" class="active">Definition</button>
+            <button type="button" data-tab="how">How it works</button>
+            <button type="button" data-tab="formula">Formula</button>
+            <button type="button" data-tab="use">Practical use</button>
+          </div>
+          <div class="edu-body" id="eduBody"></div>
+          <button class="btn btn-code" id="showCodeBtn"><span class="code-brackets">&lt;/&gt;</span> SHOW PYTHON CODE</button>
+        </div>
+      </div>
+    </aside>
+  </div>
+  <div class="scrim" id="scrim"></div>
+</div>
+
+<!-- ============================ MODALS ============================ -->
+<div class="modal" id="codeModal" hidden>
+  <div class="modal-card code-card" role="dialog" aria-modal="true" aria-labelledby="codeTitle">
+    <header class="modal-head">
+      <div class="code-title">
+        <span class="lang-dot"></span>
+        <div><h3 id="codeTitle">Python</h3><small id="codeSub">OpenCV + NumPy reference implementation</small></div>
+      </div>
+      <div class="modal-tools">
+        <button class="btn btn-xs" id="copyCodeBtn">Copy</button>
+        <button class="btn btn-xs" id="downloadCodeBtn">Download .py</button>
+        <button class="icon-btn" id="collapseCodeBtn" aria-label="Collapse">✕</button>
+      </div>
+    </header>
+    <pre class="code-block"><code id="codeBody"></code></pre>
+    <footer class="modal-foot"><span class="pill tiny">Python 3</span><span id="codeParams" class="code-params"></span></footer>
+  </div>
+</div>
+
+<div class="modal" id="cameraModal" hidden>
+  <div class="modal-card camera-card" role="dialog" aria-modal="true" aria-labelledby="camTitle">
+    <header class="modal-head">
+      <div><h3 id="camTitle">Camera capture</h3><small>Nothing is uploaded — the frame is captured in your browser.</small></div>
+      <button class="icon-btn" id="camClose" aria-label="Close">✕</button>
+    </header>
+    <div class="cam-stage"><video id="camVideo" playsinline muted></video></div>
+    <footer class="modal-foot">
+      <p class="cam-error" id="camError" hidden></p>
+      <div class="cam-actions">
+        <button class="btn btn-ghost" id="camCancel">Cancel</button>
+        <button class="btn btn-primary" id="camShoot" disabled>Capture</button>
+      </div>
+    </footer>
+  </div>
+</div>
+
+<input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp,image/*" hidden />
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="js/filters/core.js"></script>
+<script src="js/filters/point.js"></script>
+<script src="js/filters/histogram.js"></script>
+<script src="js/filters/spatial.js"></script>
+<script src="js/filters/morphology.js"></script>
+<script src="js/filters/advanced.js"></script>
+<script src="js/ops.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
