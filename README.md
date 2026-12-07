@@ -21,6 +21,7 @@ Everything runs in the browser. No backend, no upload, no account.
 - [Install it as a PWA](#install-it-as-a-pwa)
 - [Tests](#tests)
 - [Screenshots](#screenshots)
+- [Photo credit](#photo-credit)
 - [Team members](#team-members)
 - [Notes and limitations](#notes-and-limitations)
 
@@ -37,9 +38,21 @@ PIXEL LAB is a university project built as a real product rather than a mockup:
 
 ## Features
 
-**Landing page** — a calm, editorial layout: one entrance reveal, a real screenshot of the studio, generous spacing
-and no looping animation. A "Built by" band gives the three team members full-size name cards, and the **START**
-button transitions into the studio.
+**Landing page.** The hero is a live demonstration of the subject instead of a screenshot of our own interface. A
+real photograph sits in the card and a light sweep carries it from the original through **grayscale**, **Sobel
+edges**, a **posterised Bayer dither** and an **RGB channel split**, with the operation named on screen as it goes.
+The four processed frames are built in the browser from a 480 × 576 pixel buffer when the page loads, and one
+animation frame is a handful of `drawImage` calls. Slow drifting light moves behind the hero, sections reveal as you
+scroll, and the "Built by" band brings in the three team members' name cards one after another. The **START** button
+transitions into the studio.
+
+**Two themes.** The landing has a full night treatment and a full daylight one, each with its own aura, card, shadows
+and title gradient. The theme toggle in the header switches between them, and the choice is remembered.
+
+**Motion and performance.** Everything moves with `requestAnimationFrame`, and the loop stops when the tab is hidden,
+when the hero scrolls out of view and while the studio is open. Nothing in the loop touches layout: the hero canvas is
+sized once and only drawn into. With `prefers-reduced-motion: reduce` the hero shows a single still processed frame,
+the ambient drift stops and the reveals appear immediately.
 
 **Studio**
 
@@ -119,7 +132,7 @@ pixel-lab/
 ├── service-worker.js           # app-shell cache
 ├── README.md
 ├── assets/
-│   ├── preview-studio.jpg      # studio screenshot used on the landing page
+│   ├── demo-photo.jpg          # the photo the landing hero processes (CC0, 640 × 768)
 │   └── icons/                  # 192, 512, maskable 512, favicon
 ├── css/
 │   ├── base.css                # design tokens, buttons, switches, modals, toast
@@ -134,7 +147,8 @@ pixel-lab/
 │   │   ├── morphology.js       # 14–17 morphological operations
 │   │   └── advanced.js         # 18–19 Otsu and dithering
 │   ├── ops.js                  # operation registry: controls, Python code, theory
-│   └── app.js                  # UI controller: state, history, zoom, code viewer, PWA
+│   ├── app.js                  # UI controller: state, history, zoom, code viewer, PWA
+│   └── landing.js              # landing hero: live processing demo + scroll reveals
 ├── python/
 │   ├── main_demo.py            # runs every operation from the command line
 │   ├── requirements.txt
@@ -220,9 +234,13 @@ See `tests/README.md` for the exact commands.
 
 ## Screenshots
 
-**Landing page**
+**Landing page, night treatment**
 
 ![Landing page](docs/screenshots/landing.jpg)
+
+**Landing page, daylight treatment**
+
+![Landing page in the light theme](docs/screenshots/landing-light.jpg)
 
 **Studio with a filter applied and the divider dragged**
 
@@ -239,6 +257,13 @@ See `tests/README.md` for the exact commands.
 **Phone layout**
 
 <img src="docs/screenshots/mobile.jpg" alt="Mobile layout" width="280" />
+
+## Photo credit
+
+The photograph in the landing hero is *Tabby cat with blue eyes* by **AdinaVoicu** (Pixabay), released under
+[CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) and served from
+[Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Tabby_cat_with_blue_eyes-3336579.jpg). It ships as
+`assets/demo-photo.jpg`, 640 × 768, 70 KB, and is the only bitmap the landing page loads.
 
 ## Team members
 
@@ -261,6 +286,10 @@ See `tests/README.md` for the exact commands.
   the undo history.
 - **Division by zero** in operation 3 is guarded by substituting a small positive factor (0.05) instead of producing
   undefined values; the panel reports it.
+- **The landing hero is a real demo.** The photo is decoded once, centre-cropped into a 480 × 576 buffer, and the
+  four processed frames are computed on that buffer in an idle callback after the first paint, so the page is
+  interactive before any of it happens. Nothing is uploaded, and the demo uses its own small pixel loops rather than
+  the studio filters, so it also runs on browsers that never open the studio.
 - **Performance.** Every filter runs on the main thread with a loading indicator. The median filter uses a sliding
   histogram, which keeps it fast even at 9×9, but very large images plus a large kernel will still take a moment.
 

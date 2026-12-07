@@ -1,6 +1,6 @@
 /* PIXEL LAB service worker — caches the application shell so the studio
    opens offline and can be installed as a PWA. Bump CACHE_VERSION on release. */
-const CACHE_VERSION = 'pixel-lab-v2';
+const CACHE_VERSION = 'pixel-lab-v4';
 const SHELL = [
   './',
   './index.html',
@@ -16,7 +16,8 @@ const SHELL = [
   './js/filters/advanced.js',
   './js/ops.js',
   './js/app.js',
-  './assets/preview-studio.jpg',
+  './js/landing.js',
+  './assets/demo-photo.jpg',
   './assets/icons/favicon.svg',
   './assets/icons/icon-192.png',
   './assets/icons/icon-512.png',

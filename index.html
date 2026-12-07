@@ -12,12 +12,14 @@
 <link rel="stylesheet" href="css/base.css" />
 <link rel="stylesheet" href="css/landing.css" />
 <link rel="stylesheet" href="css/app.css" />
+<script>/* set the saved theme before the first paint, and mark that JS is running */document.documentElement.classList.add('js');try{var t=localStorage.getItem('pl-theme');if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
 </head>
 <body>
 
 <!-- ============================ LANDING ============================ -->
 <div class="landing" id="landing">
   <div class="glow" aria-hidden="true"></div>
+  <div class="aura" aria-hidden="true"><i></i><i></i><i></i></div>
 
   <header class="site-head">
     <div class="brand">
@@ -56,16 +58,25 @@
     </div>
 
     <div class="hero-right">
-      <figure class="preview">
-        <div class="preview-bar" aria-hidden="true"><i></i><i></i><i></i><em>pixel-lab</em></div>
-        <img src="assets/preview-studio.jpg" alt="The PIXEL LAB studio: an image on the canvas with the before/after divider, the operation list on the left and the controls panel on the right." width="1280" height="800" loading="eager" />
+      <figure class="demo" id="heroDemo">
+        <div class="demo-stage" id="demoStage">
+          <canvas class="demo-canvas" id="demoCanvas" role="img" aria-label="A photograph of a cat being processed live in the browser. A light sweeps across it and turns the original into grayscale, then Sobel edges, then a posterised dither, then an RGB channel split, then back to the original."></canvas>
+          <div class="demo-hud" aria-hidden="true">
+            <span class="demo-chip"><i class="demo-dot"></i><b id="demoOp">GRAYSCALE</b></span>
+            <span class="demo-note" id="demoNote">0.299R + 0.587G + 0.114B</span>
+            <span class="demo-steps" id="demoSteps"></span>
+          </div>
+        </div>
+        <figcaption class="demo-caption">
+          <span>Not a screenshot: a real photo, run through the operations in your browser.</span>
+          <span class="demo-credit">Photo: AdinaVoicu · CC0</span>
+        </figcaption>
       </figure>
-      <p class="preview-caption">The studio: before/after divider, live controls and the Python code for every operation.</p>
     </div>
   </main>
 
   <section class="team-section" id="team" aria-labelledby="teamTitle">
-    <div class="team-inner">
+    <div class="team-inner reveal">
       <p class="team-caption" id="teamTitle">Built by</p>
       <ul class="team-list">
         <li class="team-card">
@@ -86,22 +97,22 @@
   </section>
 
   <section class="features" id="features">
-    <article class="feature">
+    <article class="feature reveal">
       <div class="f-icon">◧</div>
       <h3>19 real algorithms</h3>
       <p>Point operations, histograms, spatial filtering, morphology and advanced techniques, all implemented with the Canvas API and typed arrays.</p>
     </article>
-    <article class="feature">
+    <article class="feature reveal">
       <div class="f-icon">⌘</div>
       <h3>Python reference code</h3>
       <p>Every operation ships with the matching OpenCV + NumPy implementation, generated with the parameters you are using.</p>
     </article>
-    <article class="feature">
+    <article class="feature reveal">
       <div class="f-icon">⚡</div>
       <h3>Instant comparison</h3>
       <p>Original and processed images side by side with a draggable before/after divider, zoom, undo and a full operation history.</p>
     </article>
-    <article class="feature">
+    <article class="feature reveal">
       <div class="f-icon">🔒</div>
       <h3>Private by design</h3>
       <p>Images are processed on your own device and never uploaded. No server, no account, installable as a PWA.</p>
@@ -320,5 +331,6 @@
 <script src="js/filters/advanced.js"></script>
 <script src="js/ops.js"></script>
 <script src="js/app.js"></script>
+<script src="js/landing.js"></script>
 </body>
 </html>
