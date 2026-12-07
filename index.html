@@ -60,7 +60,7 @@
     <div class="hero-right">
       <figure class="demo" id="heroDemo">
         <div class="demo-stage" id="demoStage">
-          <canvas class="demo-canvas" id="demoCanvas" role="img" aria-label="A photograph of a cat being processed live in the browser. A light sweeps across it and turns the original into grayscale, then Sobel edges, then a posterised dither, then an RGB channel split, then back to the original."></canvas>
+          <canvas class="demo-canvas" id="demoCanvas" role="img" aria-label="A photograph of a cat being processed: a light sweeps across it and turns the original into grayscale, then Sobel edges, then a posterised dither, then an RGB channel split, then back to the original."></canvas>
           <div class="demo-hud" aria-hidden="true">
             <span class="demo-chip"><i class="demo-dot"></i><b id="demoOp">GRAYSCALE</b></span>
             <span class="demo-note" id="demoNote">0.299R + 0.587G + 0.114B</span>
@@ -68,7 +68,7 @@
           </div>
         </div>
         <figcaption class="demo-caption">
-          <span>Not a screenshot: a real photo, run through the operations in your browser.</span>
+          <span>Real operations on a real photo, run once with the same Python code the studio uses.</span>
           <span class="demo-credit">Photo: AdinaVoicu · CC0</span>
         </figcaption>
       </figure>
@@ -226,6 +226,24 @@
           <label class="switch small"><input type="checkbox" id="fromOriginal" /><span></span>Start from original</label>
           <button class="btn btn-primary" id="applyBtn">Apply</button>
         </div>
+
+        <section class="run" id="runPanel" hidden aria-label="Python run">
+          <header class="run-head">
+            <span class="run-dot" aria-hidden="true"></span>
+            <div class="run-titles">
+              <h3>Python</h3>
+              <p id="runTitle">—</p>
+            </div>
+            <span class="run-time" id="runTime">—</span>
+            <button class="btn btn-xs" id="runToggle" aria-expanded="true">Hide</button>
+          </header>
+          <div class="run-bar"><i id="runBar"></i></div>
+          <p class="run-status" id="runStatus">Ready</p>
+          <div class="run-body">
+            <ol class="run-code" id="runCode"></ol>
+            <pre class="run-console" id="runConsole" aria-live="polite"></pre>
+          </div>
+        </section>
         <div class="note" id="note" hidden></div>
         <div class="charts" id="charts" hidden></div>
         <div class="edu">
@@ -276,7 +294,7 @@
     </div>
   </section>
 
-  <div class="scrim" id="scrim"></div>
+  <div class="scrim" id="scrim" hidden></div>
 </div>
 
 <!-- ============================ MODALS ============================ -->
@@ -323,12 +341,8 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="js/filters/core.js"></script>
-<script src="js/filters/point.js"></script>
-<script src="js/filters/histogram.js"></script>
-<script src="js/filters/spatial.js"></script>
-<script src="js/filters/morphology.js"></script>
-<script src="js/filters/advanced.js"></script>
+<script src="js/core.js"></script>
+<script src="js/python-engine.js"></script>
 <script src="js/ops.js"></script>
 <script src="js/app.js"></script>
 <script src="js/landing.js"></script>

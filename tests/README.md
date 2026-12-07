@@ -1,54 +1,53 @@
-# PIXEL LAB tests
+# Tests
 
-Two independent test layers. Neither is needed to run the app.
+Two checks, no npm packages required.
 
-## 1. Algorithm tests (no dependencies)
-
-Serve the project and open `tests/algorithm-tests.html`:
+## 1. The Python itself (no browser)
 
 ```bash
+cd python
+pip install -r requirements.txt
+python main_demo.py --self-test
+```
+
+This renders every operation from `op_code.json` with the studio's default parameters and executes it with
+CPython + OpenCV. If a snippet has a typo or uses a function that is not available, it fails here in a second.
+
+## 2. The studio in headless Chrome
+
+```bash
+# from the project root
 python3 -m http.server 8000
-# http://localhost:8000/tests/algorithm-tests.html
+
+# in another shell
+node tests/verify-python.mjs --base=http://127.0.0.1:8000/
 ```
 
-The page compares every filter against a brute-force reference implementation on deterministic random images:
+What it checks:
 
-| Check | Reference |
-| --- | --- |
-| grayscale | the BT.601 formula, pixel by pixel |
-| brightness / scale / complement / solarize | the mathematical definition, including clamping and the divide-by-zero guard |
-| blend / subtract | weighted average and absolute difference, plus second-image resizing |
-| stretch | output range really becomes 0…255, before/after charts present |
-| average filter | explicit box sum over the neighbourhood |
-| median filter | explicit sort of the window, 3×3 and 5×5 |
-| dilation / erosion | explicit local max / min, square **and** cross elements |
-| opening / closing | equality with a manual erode+dilate / dilate+erode pass |
-| otsu | threshold lands in the valley of a synthetic bimodal image, output strictly binary |
-| dither | output is 1-bit and the mean brightness is preserved |
-| registry | 19 operations, 5 categories, 19 filter functions, 19 Python generators, complete theory text |
-| immutability | no filter mutates its input `ImageData` |
+- all 19 operations applied through the real controls, at 1600 × 1100 and at 2600 × 1733;
+- every parameter variant (all three grayscale methods, division, clipped subtraction, percentile stretching,
+  inverted Otsu, serpentine dithering);
+- that the code **SHOW PYTHON CODE** displays is exactly the code that ran, for all 19;
+- the Python panel: visible, code drawn, progress text, console output from `print()`;
+- a deliberate failing snippet, to check the traceback and the highlighted line;
+- the full-resolution export re-runs the recorded Python chain;
+- undo, and a 390 px phone layout (no sideways scrolling, Apply visible);
+- the offline shell, and the plain message shown when the Python CDN cannot be reached;
+- no console errors and no Python tracebacks anywhere in the run.
 
-The page prints `N passed · M failed` and exposes `window.__TEST_RESULTS` for automation.
+It writes `docs/verify/report.json` (all timings, every operation) and screenshots into `docs/verify/`.
 
-## 2. End-to-end browser test (optional)
+Requirements: Node 20+ and a Chrome binary named `google-chrome` (override with `CHROME_BIN`). The driver
+`cdp-driver.mjs` speaks the Chrome DevTools Protocol directly, so there is nothing to install.
+
+### Test images
+
+By default the script scales `assets/demo-photo.jpg` to the two sizes, so it is self-contained. To time a real
+photograph, pass the images as URLs relative to the page:
 
 ```bash
-npm i puppeteer-core
-CHROME_PATH=/usr/bin/google-chrome \
-BASE_URL=http://127.0.0.1:8000 \
-IMAGE_1=./sample1.jpg IMAGE_2=./sample2.jpg IMAGE_BIG=./sample-large.jpg \
-OUT_DIR=./e2e-out \
-node e2e-puppeteer.mjs
+node tests/verify-python.mjs --base=http://127.0.0.1:8000/ \
+  --img1600=../../photos/photo-1600x1100.jpg --img2600=../../photos/photo-2600x1733.jpg \
+  --second1600=../../photos/second-1600x1100.jpg --second2600=../../photos/second-2600x1733.jpg
 ```
-
-It drives real Chromium: landing page, upload, all 19 operations through the real controls, all 19 SHOW CODE panels,
-undo, reset, zoom, the before/after slider, the divider dragged with a mouse and with a touch pointer, clear image +
-undo, the result section, working-size PNG/JPG download, the full-resolution export, the camera dialog including the
-front/back flip, the manifest and service worker, and a 390 px phone viewport. Screenshots and `report.json` are
-written to `OUT_DIR`.
-
-`IMAGE_BIG` is optional. When it is set it must be a **4200 × 2800** photo: the suite uses it to prove that the
-full-resolution export really writes a PNG at the original pixel dimensions (the file's IHDR is read back) and that
-the exported pixels are the expected transformation of the source.
-
-Bring your own test photos; they are deliberately not shipped in the project archive.

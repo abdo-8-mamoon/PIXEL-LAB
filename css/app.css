@@ -338,6 +338,33 @@
 .result-hint { font-size: 11.5px; color: var(--muted); line-height: 1.6; }
 .result-hint b { color: var(--text-dim); }
 
+/* ---------------- python run panel ---------------- */
+.run { margin-top: 14px; border: 1px solid var(--stroke); border-radius: var(--radius-sm); background: var(--surface-2); overflow: hidden; }
+.run[hidden] { display: none; }
+.run-head { display: flex; align-items: center; gap: 9px; padding: 9px 11px; border-bottom: 1px solid var(--stroke); }
+.run-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent-3); box-shadow: 0 0 0 4px rgba(34, 211, 238, 0.12); flex: none; }
+.run-titles { min-width: 0; flex: 1; }
+.run-titles h3 { margin: 0; font-size: 10.5px; letter-spacing: 0.11em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+.run-titles p { margin: 2px 0 0; font-size: 11.5px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.run-time { font-family: var(--mono); font-size: 11px; color: var(--text); background: var(--surface-3); padding: 2px 7px; border-radius: 99px; flex: none; }
+.run-bar { height: 3px; background: var(--surface-3); overflow: hidden; }
+.run-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), var(--accent-3)); transition: width 0.18s ease; }
+.run-bar i.done { background: var(--ok); }
+.run-bar i.err { background: var(--danger); }
+.run-status { margin: 0; padding: 7px 11px; font-size: 10.8px; color: var(--muted); font-family: var(--mono); }
+.run.collapsed .run-body { display: none; }
+.run-code { margin: 0; padding: 6px 0; list-style: none; max-height: 230px; overflow: auto; background: rgba(0, 0, 0, 0.22); border-top: 1px solid var(--stroke); font-family: var(--mono); font-size: 10.8px; line-height: 1.62; }
+:root[data-theme="light"] .run-code { background: rgba(13, 20, 36, 0.05); }
+.run-code li { display: flex; gap: 8px; padding: 0 10px; white-space: pre; }
+.run-code .ln { color: var(--muted); opacity: 0.55; min-width: 2ch; text-align: right; user-select: none; }
+.run-code .lc { color: var(--text-dim); }
+.run-code li.cur { background: rgba(79, 140, 255, 0.16); box-shadow: inset 2px 0 0 var(--accent); }
+.run-code li.cur .lc { color: var(--text); }
+.run-code li.err { background: rgba(248, 113, 113, 0.18); box-shadow: inset 2px 0 0 var(--danger); }
+.run-console { margin: 0; padding: 8px 11px; max-height: 132px; overflow: auto; font-family: var(--mono); font-size: 10.6px; line-height: 1.55; color: var(--text-dim); border-top: 1px solid var(--stroke); white-space: pre-wrap; word-break: break-word; }
+.run-console:empty::before { content: "No output — the script printed nothing."; color: var(--muted); opacity: 0.7; }
+.run-console.err { color: var(--danger); background: rgba(248, 113, 113, 0.07); }
+
 /* ---------------- misc ---------------- */
 .only-mobile { display: none; }
 .scrim { display: none; }

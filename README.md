@@ -2,18 +2,23 @@
 
 An interactive, installable web studio for the classical digital image processing operations taught in an
 undergraduate image processing course. Upload or capture a photo, apply any of **19 operations**, compare the
-original and the processed result with a draggable before/after slider, read the algorithm explanation, and open
-the matching **Python (OpenCV + NumPy)** implementation with the exact parameters you are using.
+original and the processed result with a draggable before/after slider, read the algorithm explanation, and watch
+the **Python (OpenCV + NumPy)** code run.
 
-Everything runs in the browser. No backend, no upload, no account.
+The processing engine is Python. There is no JavaScript implementation of any algorithm: the browser UI hands the
+pixels to **Pyodide**, runs the exact code the panel displays, and draws the array that comes back. Everything
+still runs in the browser, so the site deploys to GitHub Pages with no server.
 
 ---
 
 ## Contents
 
 - [Overview](#overview)
-- [Features](#features)
+- [The Python engine](#the-python-engine)
+- [Watching Python run](#watching-python-run)
 - [The 19 operations](#the-19-operations)
+- [Measured performance](#measured-performance)
+- [The landing hero](#the-landing-hero)
 - [Technologies](#technologies)
 - [Project structure](#project-structure)
 - [Run it locally](#run-it-locally)
@@ -31,59 +36,63 @@ Everything runs in the browser. No backend, no upload, no account.
 
 PIXEL LAB is a university project built as a real product rather than a mockup:
 
-- the image processing is implemented **for real** in JavaScript, operating on `ImageData` pixel buffers with typed arrays;
-- every operation has its own controls, its own explanation and its own Python reference implementation;
-- the interface is a single-page app with a calm editorial landing page and a three-panel studio (operations, workspace, details), plus a result section that scrolls in below it;
+- the image processing is **real Python**, running in the browser through Pyodide, with numpy and the Pyodide
+  build of opencv-python;
+- every operation has its own controls, its own explanation and its own Python source, and the code you read is
+  the code that runs;
+- the interface is a single-page app with a calm editorial landing page and a three-panel studio (operations,
+  workspace, details), plus a result section that scrolls in below it;
 - the whole thing is a **PWA**: it installs, it opens offline, and it never needs a server.
 
-## Features
+## The Python engine
 
-**Landing page.** The hero is a live demonstration of the subject instead of a screenshot of our own interface. A
-real photograph sits in the card and a light sweep carries it from the original through **grayscale**, **Sobel
-edges**, a **posterised Bayer dither** and an **RGB channel split**, with the operation named on screen as it goes.
-The four processed frames are built in the browser from a 480 × 576 pixel buffer when the page loads, and one
-animation frame is a handful of `drawImage` calls. Slow drifting light moves behind the hero, sections reveal as you
-scroll, and the "Built by" band brings in the three team members' name cards one after another. The **START** button
-transitions into the studio.
+**One source of truth.** The Python for all 19 operations lives in `python/op_code.json`, as a list of lines with
+`{{placeholder}}` markers for the parameters. Three things read that file:
 
-**Two themes.** The landing has a full night treatment and a full daylight one, each with its own aura, card, shadows
-and title gradient. The theme toggle in the header switches between them, and the choice is remembered.
-
-**Motion and performance.** Everything moves with `requestAnimationFrame`, and the loop stops when the tab is hidden,
-when the hero scrolls out of view and while the studio is open. Nothing in the loop touches layout: the hero canvas is
-sized once and only drawn into. With `prefers-reduced-motion: reduce` the hero shows a single still processed frame,
-the ambient drift stops and the reveals appear immediately.
-
-**Studio**
-
-| Area | What it does |
+| Reader | What it does |
 | --- | --- |
-| Left sidebar | All 19 operations grouped into the five course categories, scrollable, fixed |
-| Centre workspace | Original / processed canvases, a before/after divider you can drag with the mouse, a pen or a finger (kept in sync with the slider), zoom in / fit / reset, dimensions and file info, replace image, **clear image**, undo, reset to original |
-| Right panel | The operation's controls, a live parameter readout, the result note, histogram charts, the educational tabs and the **SHOW PYTHON CODE** button |
-| Result section | Below the workspace: the processed image shown large, the working and original pixel sizes, and the **full-resolution** PNG / JPG export |
+| `js/python-engine.js` | substitutes the current parameter values and runs the result in Pyodide |
+| `python/pl_code.py` | the same substitution for the build scripts and the CLI demo |
+| `python/build_hero_frames.py` | renders the landing frames with the same code |
 
-**Input** — file picker, drag and drop onto the workspace, paste from the clipboard, or camera capture through
-`getUserMedia` with a **front / back camera flip** inside the capture dialog. JPG / PNG / WEBP are accepted. A clear
-message appears when a camera is unavailable (no device, permission denied, or the page is not served over HTTPS).
-**Clear image** empties the canvas in one click and **Undo** brings the image straight back.
+So the studio, the command-line demo and the hero frames can never drift apart, and there is no second
+implementation of any algorithm anywhere in the project.
 
-**Output** — two sizes, both labelled in the interface:
+**How a run works.** Pressing Apply:
 
-- **working size**: the PNG (lossless) or JPG in the top-bar menu, saved at the resolution the studio is working on
-  (capped at 2600 px on the long side);
-- **full resolution**: the buttons in the result section re-run the recorded operation chain on the untouched original
-  pixels and export at the original pixel dimensions. It runs behind a loading indicator, and the panel says when a
-  very large image will take longer.
+1. takes the pixels currently on the canvas (`ImageData`, RGBA) and copies them into a NumPy array in BGR order;
+2. splits the displayed Python into its top-level statements and executes them one by one, so the panel can show
+   which statement is running;
+3. reads `result` back as a NumPy array, converts it to RGBA, and draws it on the canvas.
 
-Operations always apply to the *current* result so they chain, and a "Start from original" switch applies the next
-operation to the untouched original instead. The original is never overwritten.
+`img` and (for blending and subtraction) `second` are the only things the studio provides: every snippet starts
+with a comment saying so. Everything else — the OpenCV call, the parameters, the arithmetic — is in the text you
+see.
 
-**Educational** — for every operation: definition, how it works, the mathematical formula, practical use, and the
-Python code.
+**Loading, once.** Nothing is downloaded on the landing page. The first Apply loads Pyodide 0.27.7, numpy 2.0.2 and
+opencv-python 4.10.0 from the jsDelivr CDN, with byte-accurate progress ("Loading Python… 40%"), then switches to
+"Running…". Later applies reuse the loaded runtime, and later visits get it from the browser's HTTP cache. The
+service worker does **not** precache it (see [Notes](#notes-and-limitations)).
 
-**PWA** — `manifest.json`, a service worker that caches the application shell, real icons (including a maskable one),
-an Install App button wired to `beforeinstallprompt`, and a standalone display mode.
+**Parameters, chaining, undo, export.** Every operation still chains on the current result, `Start from original`
+applies to the untouched original, undo and reset work on the returned arrays, and the full-resolution export
+re-runs the recorded Python — the exact text that ran at working size — on the untouched original pixels.
+
+## Watching Python run
+
+The right-hand panel shows a Python block while an operation runs:
+
+- **the code**, with line numbers, the same text as SHOW PYTHON CODE;
+- **progress**: a bar for the statements completed and a highlighted line for the statement being executed, plus
+  a running clock in tenths of a second;
+- **a console** that captures anything the script prints (`print()` in the histogram and Otsu snippets) and, if
+  the run fails, the full Python traceback in plain text with the failing line marked in red;
+- **the measured runtime** of that run.
+
+The highlight is honest about its granularity: it moves one top-level statement at a time. A single-statement
+operation such as the dithering loop stays highlighted on its `for` line for the whole run, and the clock and the
+console are the only live feedback during it. There is no per-line tracing, because `sys.settrace` would make the
+pure-Python loops several times slower.
 
 ## The 19 operations
 
@@ -112,16 +121,76 @@ an Install App button wired to `beforeinstallprompt`, and a standalone display m
 Morphological operations are defined on sets of pixels, so the app converts the picture to grayscale intensity and
 operates on that single channel; the panel says so.
 
+**Nothing had to fall back to NumPy.** Every operation runs on the OpenCV function its code shows: `cvtColor`,
+`filter2D`, `GaussianBlur`, `medianBlur`, `getStructuringElement` + `dilate`/`erode`/`morphologyEx`, `addWeighted`,
+`resize`, `calcHist`, `threshold(..., THRESH_OTSU)`. The two operations OpenCV does not provide — histogram
+stretching and Floyd–Steinberg dithering — were already NumPy/Python, and their code says exactly what runs.
+
+## Measured performance
+
+Headless Chrome, no GPU, on a 1600 × 1100 (1.76 MP) and a 2600 × 1733 (4.5 MP) photograph, measured with
+`tests/verify-python.mjs` (the number includes copying the pixels in, running the Python, and copying the result
+out):
+
+| Operation | 1600 × 1100 | 2600 × 1733 |
+| --- | --- | --- |
+| Grayscale | 0.50 s | 0.98 s |
+| Brightness | 0.29 s | 0.45 s |
+| Multiplication | 0.38 s | 0.66 s |
+| Complement | 0.14 s | 0.22 s |
+| Solarization | 0.44 s | 0.58 s |
+| Histogram | 0.64 s | 0.78 s |
+| Blend | 0.53 s | 0.77 s |
+| Subtract | 0.57 s | 0.80 s |
+| Stretch | 0.49 s | 0.78 s |
+| Average 3×3 | 0.47 s | 0.74 s |
+| Gaussian 5×5 | 0.33 s | 0.55 s |
+| Salt & pepper | 0.89 s | 1.10 s |
+| Median 3×3 | 0.58 s | 0.78 s |
+| Dilation | 0.50 s | 0.66 s |
+| Erosion | 0.49 s | 0.65 s |
+| Opening | 0.53 s | 0.66 s |
+| Closing | 0.57 s | 0.64 s |
+| Otsu | 0.52 s | 0.63 s |
+| **Dithering** | **6.5 s** | **16–17 s** |
+
+The OpenCV calls themselves are fast (a 5×5 Gaussian on 4.5 MP takes 0.08 s inside Python); most of the time above
+is the fixed cost of moving pixels across the JavaScript/Python boundary and starting a run.
+
+**Dithering is slow, and that is not hidden.** Floyd–Steinberg is sequential, so it cannot be vectorised: it is a
+Python loop over 4.5 million pixels. At 1600 × 1100 it takes about 6.5 s, at 2600 × 1733 about 16 s. The studio
+shows the clock while it runs and the operation still completes. The previous JavaScript version did the same
+operation in well under a second, so this is the one place where moving the engine to Python costs real time.
+
+**First load** (cold, ~18 MB of runtime + packages over the CDN): 9.2–10.4 s until Python is ready, of which about
+1–2 s is the download on a fast connection and the rest is booting the WebAssembly runtime and installing numpy and
+OpenCV. With the files already in the browser cache the same load takes about 5.7 s. After that, an operation
+starts immediately.
+
+## The landing hero
+
+The hero sweeps a real photograph through grayscale, Sobel edges, a posterised Bayer dither and an RGB channel
+split. Those four processed frames used to be computed in JavaScript when the page loaded; they are now generated
+once, at build time, by `python/build_hero_frames.py`, and shipped as five JPEGs in `assets/hero/` (436 KB total).
+The grayscale frame is produced by the studio's own operation 1, rendered from `python/op_code.json`; the other
+three are the hero's own effects, defined in the build script because they are not among the 19 operations.
+
+The landing page therefore never downloads Pyodide, and the animation is still just a handful of `drawImage`
+calls per frame. To rebuild the frames after changing the Python:
+
+```bash
+python python/build_hero_frames.py
+```
+
 ## Technologies
 
 - **HTML5** semantic markup, **CSS3** custom properties, grid, glassmorphism, keyframe animation
-- **JavaScript (ES6+)** — classic scripts, no build step, no framework, no dependencies
-- **Canvas 2D API** + **`ImageData`** / `Uint8ClampedArray` / `Float32Array` for the pixel work
+- **JavaScript (ES6+)** for the interface only: classic scripts, no build step, no framework, no dependencies
+- **Pyodide 0.27.7** in the browser, with **NumPy 2.0.2** and **OpenCV 4.10.0** (`opencv-python`, Pyodide build)
+- **Canvas 2D API** for display, **`ImageData`** for the pixels that cross the boundary
 - **Service Worker** + **Web App Manifest** for the PWA
 - **`getUserMedia`** for camera capture
-- **Python 3** with **OpenCV** and **NumPy** for the reference implementations in `python/`
-
-No npm packages are required to run the app. The browser does all the work.
+- **Python 3** for the build scripts (`opencv-python-headless`, `numpy`)
 
 ## Project structure
 
@@ -129,35 +198,35 @@ No npm packages are required to run the app. The browser does all the work.
 pixel-lab/
 ├── index.html                  # landing page + studio markup
 ├── manifest.json               # PWA manifest
-├── service-worker.js           # app-shell cache
+├── service-worker.js           # app-shell cache (never the Python runtime)
 ├── README.md
 ├── assets/
-│   ├── demo-photo.jpg          # the photo the landing hero processes (CC0, 640 × 768)
-│   └── icons/                  # 192, 512, maskable 512, favicon
+│   ├── demo-photo.jpg          # the photo the landing hero was built from (CC0, 640 × 768)
+│   ├── hero/                   # the five prebuilt hero frames (480 × 576)
+│   └── icons/
 ├── css/
 │   ├── base.css                # design tokens, buttons, switches, modals, toast
 │   ├── landing.css             # animated landing page
-│   └── app.css                 # studio layout and responsive rules
+│   └── app.css                 # studio layout, the Python panel, responsive rules
 ├── js/
-│   ├── filters/
-│   │   ├── core.js             # shared pixel helpers (luma, convolution, morphology)
-│   │   ├── point.js            # 1–5   point operations
-│   │   ├── histogram.js        # 6–9   histogram operations
-│   │   ├── spatial.js          # 10–13 filtering
-│   │   ├── morphology.js       # 14–17 morphological operations
-│   │   └── advanced.js         # 18–19 Otsu and dithering
-│   ├── ops.js                  # operation registry: controls, Python code, theory
-│   ├── app.js                  # UI controller: state, history, zoom, code viewer, PWA
-│   └── landing.js              # landing hero: live processing demo + scroll reveals
+│   ├── core.js                 # ImageData copy + canvas helpers (no algorithms)
+│   ├── python-engine.js        # Pyodide loader, code rendering, statement-by-statement runner
+│   ├── ops.js                  # operation registry: controls, Python keys, theory
+│   ├── app.js                  # UI controller: state, history, zoom, Python panel, PWA
+│   └── landing.js              # landing hero: draws the prebuilt frames, scroll reveals
 ├── python/
-│   ├── main_demo.py            # runs every operation from the command line
-│   ├── requirements.txt
-│   └── filters/                # the same 19 operations in OpenCV + NumPy
+│   ├── op_code.json            # THE Python for all 19 operations (single source of truth)
+│   ├── pl_code.py              # renders op_code.json (same substitution as the browser)
+│   ├── build_hero_frames.py    # builds assets/hero/*.jpg from the same code
+│   ├── main_demo.py            # runs all 19 operations from the command line
+│   └── requirements.txt
 ├── tests/
-│   ├── algorithm-tests.html    # in-browser tests against brute-force references
-│   ├── e2e-puppeteer.mjs       # optional end-to-end browser test
+│   ├── verify-python.mjs       # headless-Chrome verification: all 19 ops, timings, screenshots
+│   ├── cdp-driver.mjs          # tiny Chrome DevTools Protocol driver (no npm packages)
 │   └── README.md
-└── docs/screenshots/           # screenshots used in this README
+└── docs/
+    ├── screenshots/            # screenshots used in this README
+    └── verify/                 # the last verification run: report.json + screenshots
 ```
 
 Every path in the project is **relative**, so the app works from a subdirectory such as
@@ -165,30 +234,25 @@ Every path in the project is **relative**, so the app works from a subdirectory 
 
 ## Run it locally
 
-The app is static, but a service worker and the camera need a real origin, so serve the folder instead of opening the
-file directly.
+The app is static, but a service worker and the camera need a real origin, so serve the folder instead of opening
+the file directly.
 
 ```bash
-# any static server works
 python3 -m http.server 8000
 # then open http://localhost:8000
 ```
 
-or
+`http://localhost` counts as a secure context, so the camera and the service worker work there without HTTPS. The
+first Apply downloads about 18 MB of Python runtime from the CDN, so that first run needs a connection.
 
-```bash
-npx serve .
-```
-
-`http://localhost` counts as a secure context, so the camera and the service worker work there without HTTPS.
-
-Running the Python reference code:
+Running the Python from the command line (it executes the same `op_code.json` the browser runs):
 
 ```bash
 cd python
 pip install -r requirements.txt
 python main_demo.py path/to/photo.jpg     # writes ./output/*.png
 python main_demo.py --self-test           # synthesises a test image
+python build_hero_frames.py               # rebuilds assets/hero/*.jpg
 ```
 
 ## Deploy on GitHub Pages
@@ -198,39 +262,40 @@ python main_demo.py --self-test           # synthesises a test image
 3. Under *Build and deployment*, choose **Deploy from a branch**, branch `main`, folder `/ (root)`, then **Save**.
 4. Wait for the deployment, then open `https://<username>.github.io/<repository>/`.
 
-Because every link is relative (`css/app.css`, `js/app.js`, `./service-worker.js`), the app also works when it is
-served from a subdirectory. If you later rename the repository, no code changes are needed.
-
-If you prefer GitHub Actions, the standard *Static HTML* workflow works unchanged: the project has no build step.
+There is no build step. The Python runtime comes from the jsDelivr CDN at run time, so nothing has to be bundled
+and the repository stays small.
 
 ## Install it as a PWA
 
 1. Serve the app over **HTTPS** (GitHub Pages does this for you) or from `http://localhost`.
 2. Open it in Chrome, Edge or Samsung Internet on Android, or Chrome / Edge on desktop.
 3. Click the **Install App** button in the top bar, or use the browser menu → *Install app* / *Add to Home Screen*.
-4. The app opens in its own window, without browser chrome, and the shell is cached for offline use.
+4. The app opens in its own window, and the shell is cached for offline use.
 
 Notes:
 
-- Service workers, the install prompt and `getUserMedia` **require a secure context**. On plain `http://` (other than
-  localhost) the browser disables all three, and the app shows a message explaining it.
-- On iOS the install path is Safari → Share → *Add to Home Screen*; the `beforeinstallprompt` button does not exist
-  there, and the app tells you to use that menu instead.
-- Camera capture also needs permission; if it is denied the app explains what to change instead of failing silently.
+- Service workers, the install prompt and `getUserMedia` **require a secure context**.
+- On iOS the install path is Safari → Share → *Add to Home Screen*.
+- Camera capture needs permission; if it is denied the app explains what to change instead of failing silently.
 
 ## Tests
 
-- `tests/algorithm-tests.html` — opens in a browser and checks every filter against a brute-force reference
-  implementation on deterministic random images (median vs sorted window, morphology vs explicit local max/min,
-  average vs explicit box sum, Otsu on a bimodal image, dithering mean preservation, and more). It also verifies that
-  no filter mutates its input and that all 19 Python generators produce real code.
-- `tests/e2e-puppeteer.mjs` — optional end-to-end run in headless Chromium: uploads a photo, applies all 19 operations
-  through the real controls, opens all 19 code panels, and exercises undo, reset, zoom, the before/after slider, the
-  divider dragged with both a mouse and a touch pointer, clear image + undo, the result section, working-size PNG/JPG
-  download, the full-resolution export (the exported PNG is opened and its pixel dimensions compared with the source),
-  the camera dialog with a front/back flip, the manifest and service worker, plus a phone-sized viewport.
+- `tests/verify-python.mjs` — the end-to-end check used for the numbers above. In headless Chrome it uploads a
+  1600 × 1100 and a 2600 × 1733 photograph, applies all 19 operations through the real controls, exercises every
+  parameter variant, compares the code SHOW PYTHON CODE displays with the code that ran, checks the run panel
+  (code, progress, console, traceback), the full-resolution export, undo, a 390 px phone layout, and the offline
+  message when the CDN cannot be reached. It fails on any console error, any Python traceback, or any mismatch,
+  and writes `docs/verify/report.json` plus screenshots.
 
-See `tests/README.md` for the exact commands.
+  ```bash
+  python3 -m http.server 8000          # from the project root, in another shell
+  node tests/verify-python.mjs --base=http://127.0.0.1:8000/
+  ```
+
+  It needs Node 20+ and a `google-chrome` binary (set `CHROME_BIN` if it is elsewhere). No npm packages.
+
+- `python/main_demo.py --self-test` — runs all 19 snippets through CPython + OpenCV, which catches a broken
+  snippet without a browser.
 
 ## Screenshots
 
@@ -258,12 +323,14 @@ See `tests/README.md` for the exact commands.
 
 <img src="docs/screenshots/mobile.jpg" alt="Mobile layout" width="280" />
 
+The screenshots in `docs/verify/` are produced by the verification run and show the Python panel mid-run.
+
 ## Photo credit
 
 The photograph in the landing hero is *Tabby cat with blue eyes* by **AdinaVoicu** (Pixabay), released under
 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) and served from
 [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Tabby_cat_with_blue_eyes-3336579.jpg). It ships as
-`assets/demo-photo.jpg`, 640 × 768, 70 KB, and is the only bitmap the landing page loads.
+`assets/demo-photo.jpg`, 640 × 768, 70 KB, and `assets/hero/*.jpg` are derived from it.
 
 ## Team members
 
@@ -273,25 +340,26 @@ The photograph in the landing hero is *Tabby cat with blue eyes* by **AdinaVoicu
 
 ## Notes and limitations
 
-- **No backend.** All processing happens in the browser, which is also why the app deploys to GitHub Pages without any
-  server configuration.
-- **Large images are downscaled for the workspace.** Anything above 2600 px on its longest side is resized on import
-  to keep the typed arrays inside a safe memory budget; the workspace shows the original dimensions when this happens,
-  and the full-resolution export re-runs the operations on the untouched original instead of upscaling the preview.
-- **Morphology outputs grayscale.** Dilation, erosion, opening and closing are single-channel operations, so the result
-  is grayscale even if the input was colour.
-- **Blend and subtract resize the second image.** Pixel-wise arithmetic needs matching grids, so a second image with a
-  different size is scaled and centre-cropped to the first one, and the panel reports it.
-- **Histogram is a measurement.** Operation 6 draws charts and does not change the image, so it does not add a step to
-  the undo history.
-- **Division by zero** in operation 3 is guarded by substituting a small positive factor (0.05) instead of producing
-  undefined values; the panel reports it.
-- **The landing hero is a real demo.** The photo is decoded once, centre-cropped into a 480 × 576 buffer, and the
-  four processed frames are computed on that buffer in an idle callback after the first paint, so the page is
-  interactive before any of it happens. Nothing is uploaded, and the demo uses its own small pixel loops rather than
-  the studio filters, so it also runs on browsers that never open the studio.
-- **Performance.** Every filter runs on the main thread with a loading indicator. The median filter uses a sliding
-  histogram, which keeps it fast even at 9×9, but very large images plus a large kernel will still take a moment.
+- **Python, once.** The first Apply downloads about 18 MB (Pyodide + numpy + opencv-python) from the jsDelivr CDN.
+  After that the browser caches it, so later visits start in a few seconds, and a reload works offline once the
+  files are cached. If the CDN cannot be reached, the studio says so in one plain sentence instead of showing a
+  stack trace.
+- **The runtime is not precached.** The service worker caches the app shell only. Precaching tens of megabytes of
+  WebAssembly would make the first visit slow and would break the install prompt on slow connections, so the
+  browser's own HTTP cache does that job.
+- **Dithering is slow.** 6.5 s at 1600 × 1100 and 16–17 s at 2600 × 1733, because Floyd–Steinberg is a sequential
+  loop that cannot be vectorised. Everything else finishes in about a second.
+- **No backend.** All processing happens in the browser, which is why the app deploys to GitHub Pages.
+- **Large images are downscaled for the workspace.** Anything above 2600 px on its longest side is resized on
+  import; the full-resolution export re-runs the recorded Python on the untouched original instead.
+- **Morphology outputs grayscale.** Dilation, erosion, opening and closing are single-channel operations.
+- **Blend and subtract resize the second image.** The Python code scales it to cover and centre-crops it, and the
+  panel says so.
+- **Histogram is a measurement.** Operation 6 draws charts and does not change the image, so it does not add a step
+  to the undo history.
+- **Division by zero** in operation 3 is guarded by substituting 0.05 instead of producing undefined values.
+- **Rounding.** OpenCV and NumPy truncate where the old JavaScript implementation rounded, so a pixel can differ by
+  one level from the previous version. The verification run compares results and reports the differences.
 
 ## License
 

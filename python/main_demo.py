@@ -1,5 +1,9 @@
 """Run all 19 PIXEL LAB operations from the command line.
 
+This executes the same Python text the browser executes: the snippets live in
+python/op_code.json and are rendered here with the studio's default control
+values, so the CLI demo and the studio cannot drift apart.
+
     python main_demo.py photo.jpg          # writes every result into ./output
     python main_demo.py --self-test        # synthesises a test image and runs everything
 """
@@ -9,13 +13,33 @@ import sys
 import cv2
 import numpy as np
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
 
-from filters import advanced_operations as adv          # noqa: E402
-from filters import histogram_operations as hist       # noqa: E402
-from filters import morphological_operations as morph  # noqa: E402
-from filters import point_operations as point          # noqa: E402
-from filters import spatial_filters as spatial         # noqa: E402
+import pl_code  # noqa: E402
+
+# (file name, operation id, parameters, variant) using the studio's defaults
+RUNS = [
+    ("01_grayscale", "grayscale", {"method": "luminance"}, "luminance"),
+    ("02_brightness", "brightness", {"amount": 40}, None),
+    ("03_multiply", "scale", {"mode": "multiply", "factor": 1.5}, "multiply"),
+    ("04_complement", "complement", {}, None),
+    ("05_solarize", "solarize", {"threshold": 128}, None),
+    ("06_histogram", "histogram", {}, None),
+    ("07_blend", "blend", {"alpha": 0.5}, None),
+    ("08_subtract", "subtract", {"mode": "absolute"}, "absolute"),
+    ("09_stretch", "stretch", {"mode": "minmax", "clip": 2.0, "hi_clip": 98.0}, "minmax"),
+    ("10_average", "average", {"kernel": 3}, None),
+    ("11_gaussian", "gaussian", {"kernel": 5, "sigma": 2.0}, None),
+    ("12_salt_pepper", "saltpepper", {"density": 0.05, "seed": 1337}, None),
+    ("13_median", "median", {"kernel": 3}, None),
+    ("14_dilation", "dilation", {"size": 3, "kind": "RECT"}, None),
+    ("15_erosion", "erosion", {"size": 3, "kind": "RECT"}, None),
+    ("16_opening", "opening", {"size": 3, "kind": "RECT"}, None),
+    ("17_closing", "closing", {"size": 3, "kind": "RECT"}, None),
+    ("18_otsu", "otsu", {"flag": ""}, None),
+    ("19_dither", "dither", {"serpentine": False}, None),
+]
 
 
 def synthetic_image():
@@ -27,6 +51,14 @@ def synthetic_image():
     cv2.circle(img, (340, 150), 70, (40, 220, 255), -1)
     cv2.putText(img, "PIXEL LAB", (70, 320), cv2.FONT_HERSHEY_SIMPLEX, 1.3, (255, 255, 255), 3)
     return img
+
+
+def run_snippet(op_id, image, params, variant, second):
+    """Execute one shared snippet exactly as the browser does."""
+    code = pl_code.render(op_id, params, variant)
+    scope = {"img": image.copy(), "second": second}
+    exec(compile(code, "<pixel-lab>", "exec"), scope)
+    return scope
 
 
 def main():
@@ -42,38 +74,20 @@ def main():
     os.makedirs(out, exist_ok=True)
     second = cv2.flip(image, 1)
 
-    results = {
-        "01_grayscale.png": point.to_grayscale(image),
-        "02_brightness.png": point.brightness(image, 40),
-        "03_multiply.png": point.scale(image, 1.5),
-        "04_complement.png": point.complement(image),
-        "05_solarize.png": point.solarize(image, 128),
-        "07_blend.png": hist.blend(image, second, 0.5),
-        "08_subtract.png": hist.subtract(image, second),
-        "09_stretch.png": hist.stretch(image),
-        "10_average.png": spatial.average(image, 5),
-        "11_gaussian.png": spatial.gaussian(image, 5, 2.0),
-        "13_median.png": spatial.median(spatial.salt_pepper(image, 0.05), 3),
-        "14_dilation.png": morph.dilation(image, 3),
-        "15_erosion.png": morph.erosion(image, 3),
-        "16_opening.png": morph.opening(image, 3),
-        "17_closing.png": morph.closing(image, 3),
-        "19_dither.png": adv.floyd_steinberg(image),
-    }
+    written = 0
+    for name, op_id, params, variant in RUNS:
+        scope = run_snippet(op_id, image, params, variant, second)
+        result = scope.get("result")
+        if result is None:
+            info = scope.get("info", {})
+            print(f"{op_id:14s} measurement only — grayscale range {info.get('low')}–{info.get('high')}")
+            continue
+        path = os.path.join(out, name + ".png")
+        cv2.imwrite(path, result)
+        written += 1
 
-    threshold, binary = adv.otsu_threshold(image)
-    results["18_otsu.png"] = binary
-    print("Otsu threshold:", threshold)
-
-    hists = hist.histogram(image)
-    print("Histogram peaks (B, G, R):",
-          int(np.argmax(hists["blue"])), int(np.argmax(hists["green"])), int(np.argmax(hists["red"])))
-
-    results["12_salt_pepper.png"] = spatial.salt_pepper(image, 0.05)
-
-    for name, result in results.items():
-        cv2.imwrite(os.path.join(out, name), result)
-    print("Wrote", len(results), "images into ./" + out)
+    print(f"Wrote {written} images into ./{out}")
+    print("Every result came from the same Python source the studio runs (python/op_code.json).")
     return 0
 
 

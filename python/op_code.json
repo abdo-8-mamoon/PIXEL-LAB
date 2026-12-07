@@ -1,0 +1,416 @@
+{
+  "generated_by": "python/build_op_code.py",
+  "note": "Canonical Python source for the 19 operations. The studio substitutes the placeholders and runs this exact text in Pyodide; python/build_hero_frames.py and python/main_demo.py render the same text with their own parameters.",
+  "placeholders": {
+    "d": "integer",
+    ".1f/.2f/.3f": "fixed-point float",
+    "b": "True / False",
+    "raw": "a code token, inserted verbatim",
+    "s": "a quoted string"
+  },
+  "ops": {
+    "grayscale": {
+      "variants": {
+        "luminance": [
+          "# img is the current image: a BGR uint8 array (set by the studio)",
+          "import cv2",
+          "import numpy as np",
+          "",
+          "rgb = img[:, :, ::-1].astype(np.float32)              # BGR -> RGB",
+          "",
+          "# The eye is most sensitive to green and least to blue, so the weights differ.",
+          "weights = np.array([0.299, 0.587, 0.114], dtype=np.float32)",
+          "gray = rgb @ weights                                  # weighted sum over the colour axis",
+          "",
+          "gray = np.clip(gray, 0, 255).astype(np.uint8)",
+          "result = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)       # 3 equal channels for the canvas"
+        ],
+        "average": [
+          "# img is the current image: a BGR uint8 array (set by the studio)",
+          "import cv2",
+          "import numpy as np",
+          "",
+          "b, g, r = img[:, :, 0].astype(np.float32), img[:, :, 1].astype(np.float32), img[:, :, 2].astype(np.float32)",
+          "",
+          "gray = (r + g + b) / 3.0                              # plain mean of the three channels",
+          "gray = np.clip(gray, 0, 255).astype(np.uint8)",
+          "",
+          "result = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)"
+        ],
+        "lightness": [
+          "# img is the current image: a BGR uint8 array (set by the studio)",
+          "import cv2",
+          "import numpy as np",
+          "",
+          "b, g, r = img[:, :, 0].astype(np.float32), img[:, :, 1].astype(np.float32), img[:, :, 2].astype(np.float32)",
+          "",
+          "gray = (np.maximum(np.maximum(r, g), b) + np.minimum(np.minimum(r, g), b)) / 2.0",
+          "gray = np.clip(gray, 0, 255).astype(np.uint8)",
+          "",
+          "result = cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR)"
+        ]
+      }
+    },
+    "brightness": {
+      "code": [
+        "# img is the current image: a BGR uint8 array (set by the studio)",
+        "import numpy as np",
+        "",
+        "offset = {{amount:d}}                                  # positive brightens, negative darkens",
+        "",
+        "# Adding a constant shifts the whole histogram. int16 avoids wrapping, then clip to 0..255.",
+        "result = np.clip(img.astype(np.int16) + offset, 0, 255).astype(np.uint8)"
+      ]
+    },
+    "scale": {
+      "variants": {
+        "multiply": [
+          "# img is the current image: a BGR uint8 array (set by the studio)",
+          "import numpy as np",
+          "",
+          "factor = {{factor:.2f}}                                # multiplication factor",
+          "if factor == 0:                                      # guard: a factor of 0 is undefined",
+          "    factor = 0.05",
+          "",
+          "result = np.clip(img.astype(np.float32) * factor, 0, 255).astype(np.uint8)"
+        ],
+        "divide": [
+          "# img is the current image: a BGR uint8 array (set by the studio)",
+          "import numpy as np",
+          "",
+          "factor = {{factor:.2f}}                                # division factor",
+          "if factor == 0:                                      # guard: division by zero is undefined",
+          "    factor = 0.05",
+          "",
+          "result = np.clip(img.astype(np.float32) / factor, 0, 255).astype(np.uint8)"
+        ]
+      }
+    },
+    "complement": {
+      "code": [
+        "# img is the current image: a BGR uint8 array (set by the studio)",
+        "",
+        "# Every channel is mirrored around the middle of the range.",
+        "result = 255 - img"
+      ]
+    },
+    "solarize": {
+      "code": [
+        "# img is the current image: a BGR uint8 array (set by the studio)",
+        "import numpy as np",
+        "",
+        "threshold = {{threshold:d}}",
+        "",
+        "# Above the threshold a channel is inverted, below it the value is kept.",
+        "result = img.copy()",
+        "mask = img > threshold",
+        "result[mask] = 255 - img[mask]"
+      ]
+    },
+    "histogram": {
+      "code": [
+        "# img is the current image: a BGR uint8 array (set by the studio)",
+        "import cv2",
+        "import numpy as np",
+        "",
+        "# One 256-bin histogram per channel, plus one for the grayscale intensity.",
+        "hists = {}",
+        "for i, name in enumerate((\"blue\", \"green\", \"red\")):",
+        "    hists[name] = cv2.calcHist([img], [i], None, [256], [0, 256]).ravel().tolist()",
+        "    print(f\"{name}: peak bin = {int(np.argmax(hists[name]))}\")",
+        "",
+        "gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)",
+        "hists[\"gray\"] = cv2.calcHist([gray], [0], None, [256], [0, 256]).ravel().tolist()",
+        "",
+        "used = np.nonzero(np.array(hists[\"gray\"]))[0]        # intensity range actually in use",
+        "print(\"grayscale range:\", int(used[0]), \"to\", int(used[-1]))",
+        "info = {\"low\": int(used[0]), \"high\": int(used[-1])}",
+        "",
+        "result = None                                        # a measurement, the image is unchanged"
+      ]
+    },
+    "blend": {
+      "code": [
+        "# img is the current image: a BGR uint8 array (set by the studio)",
+        "import cv2",
+        "import numpy as np",
+        "",
+        "# second is the second image, also BGR uint8 (set by the studio)",
+        "alpha = {{alpha:.2f}}                                  # weight of the current image",
+        "",
+        "h, w = img.shape[:2]",
+        "if second.shape[:2] != (h, w):",
+        "    # Pixel-wise arithmetic needs matching grids: scale to cover, then centre-crop.",
+        "    sh, sw = second.shape[:2]",
+        "    scale = max(w / sw, h / sh)",
+        "    nw, nh = max(w, int(round(sw * scale))), max(h, int(round(sh * scale)))",
+        "    resized = cv2.resize(second, (nw, nh), interpolation=cv2.INTER_AREA)",
+        "    x0, y0 = (nw - w) // 2, (nh - h) // 2",
+        "    second = resized[y0:y0 + h, x0:x0 + w]",
+        "",
+        "result = cv2.addWeighted(img, alpha, second, 1.0 - alpha, 0)"
+      ]
+    },
+    "subtract": {
+      "variants": {
+        "absolute": [
+          "# img is the current image: a BGR uint8 array (set by the studio)",
+          "import cv2",
+          "import numpy as np",
+          "",
+          "# second is the second image, also BGR uint8 (set by the studio)",
+          "",
+          "h, w = img.shape[:2]",
+          "if second.shape[:2] != (h, w):",
+          "    # Pixel-wise arithmetic needs matching grids: scale to cover, then centre-crop.",
+          "    sh, sw = second.shape[:2]",
+          "    scale = max(w / sw, h / sh)",
+          "    nw, nh = max(w, int(round(sw * scale))), max(h, int(round(sh * scale)))",
+          "    resized = cv2.resize(second, (nw, nh), interpolation=cv2.INTER_AREA)",
+          "    x0, y0 = (nw - w) // 2, (nh - h) // 2",
+          "    second = resized[y0:y0 + h, x0:x0 + w]",
+          "",
+          "a = img.astype(np.int16)                             # int16 keeps the sign of the difference",
+          "b = second.astype(np.int16)",
+          "",
+          "# Absolute difference: a change in either direction shows up as bright.",
+          "result = np.abs(a - b).astype(np.uint8)"
+        ],
+        "clipped": [
+          "# img is the current image: a BGR uint8 array (set by the studio)",
+          "import cv2",
+          "import numpy as np",
+          "",
+          "# second is the second image, also BGR uint8 (set by the studio)",
+          "",
+          "h, w = img.shape[:2]",
+          "if second.shape[:2] != (h, w):",
+          "    # Pixel-wise arithmetic needs matching grids: scale to cover, then centre-crop.",
+          "    sh, sw = second.shape[:2]",
+          "    scale = max(w / sw, h / sh)",
+          "    nw, nh = max(w, int(round(sw * scale))), max(h, int(round(sh * scale)))",
+          "    resized = cv2.resize(second, (nw, nh), interpolation=cv2.INTER_AREA)",
+          "    x0, y0 = (nw - w) // 2, (nh - h) // 2",
+          "    second = resized[y0:y0 + h, x0:x0 + w]",
+          "",
+          "a = img.astype(np.int16)",
+          "b = second.astype(np.int16)",
+          "",
+          "# Clipped difference: only places where the current image is brighter survive.",
+          "result = np.clip(a - b, 0, 255).astype(np.uint8)"
+        ]
+      }
+    },
+    "stretch": {
+      "variants": {
+        "minmax": [
+          "# img is the current image: a BGR uint8 array (set by the studio)",
+          "import numpy as np",
+          "",
+          "result = np.zeros_like(img)",
+          "ranges = []",
+          "",
+          "for c in range(3):                                   # stretch each channel on its own",
+          "    channel = img[:, :, c]",
+          "    lo, hi = int(channel.min()), int(channel.max())  # the range actually in use",
+          "    if hi <= lo:                                     # flat channel: nothing to stretch",
+          "        hi = min(255, lo + 1)",
+          "    ranges.append((lo, hi))",
+          "",
+          "    stretched = (channel.astype(np.float32) - lo) * 255.0 / (hi - lo)",
+          "    result[:, :, c] = np.clip(stretched, 0, 255).astype(np.uint8)",
+          "",
+          "info = {\"ranges\": ranges}"
+        ],
+        "percentile": [
+          "# img is the current image: a BGR uint8 array (set by the studio)",
+          "import numpy as np",
+          "",
+          "result = np.zeros_like(img)",
+          "ranges = []",
+          "",
+          "for c in range(3):",
+          "    channel = img[:, :, c]",
+          "    # Ignore the extreme {{clip:.1f}}% at each end so a few outliers cannot ruin the mapping.",
+          "    lo = int(np.percentile(channel, {{clip:.1f}}))",
+          "    hi = int(np.percentile(channel, {{hi_clip:.1f}}))",
+          "    if hi <= lo:",
+          "        hi = min(255, lo + 1)",
+          "    ranges.append((lo, hi))",
+          "",
+          "    stretched = (channel.astype(np.float32) - lo) * 255.0 / (hi - lo)",
+          "    result[:, :, c] = np.clip(stretched, 0, 255).astype(np.uint8)",
+          "",
+          "info = {\"ranges\": ranges}"
+        ]
+      }
+    },
+    "average": {
+      "code": [
+        "# img is the current image: a BGR uint8 array (set by the studio)",
+        "import cv2",
+        "import numpy as np",
+        "",
+        "k = {{kernel:d}}                                          # kernel size",
+        "",
+        "# A box kernel gives every neighbour the same weight 1/(k*k).",
+        "kernel = np.ones((k, k), dtype=np.float32) / (k * k)",
+        "",
+        "# BORDER_REPLICATE repeats the edge pixels, so the border is not darkened.",
+        "result = cv2.filter2D(img, -1, kernel, borderType=cv2.BORDER_REPLICATE)"
+      ]
+    },
+    "gaussian": {
+      "code": [
+        "# img is the current image: a BGR uint8 array (set by the studio)",
+        "import cv2",
+        "",
+        "k = {{kernel:d}}                                          # kernel size, must be odd",
+        "sigma = {{sigma:.1f}}                                    # standard deviation",
+        "",
+        "# sigmaX = 0 would make OpenCV derive sigma from the kernel size, so it is passed explicitly.",
+        "result = cv2.GaussianBlur(img, (k, k), sigma, borderType=cv2.BORDER_REPLICATE)"
+      ]
+    },
+    "saltpepper": {
+      "code": [
+        "# img is the current image: a BGR uint8 array (set by the studio)",
+        "import numpy as np",
+        "",
+        "density = {{density:.3f}}                              # fraction of corrupted pixels",
+        "rng = np.random.default_rng({{seed:d}})              # seed -> reproducible sample",
+        "",
+        "h, w = img.shape[:2]",
+        "count = int(h * w * density)",
+        "rows = rng.integers(0, h, count)                     # one draw per corrupted pixel",
+        "cols = rng.integers(0, w, count)",
+        "",
+        "result = img.copy()",
+        "half = count // 2",
+        "result[rows[:half], cols[:half]] = 255               # salt: pure white",
+        "result[rows[half:], cols[half:]] = 0                 # pepper: pure black"
+      ]
+    },
+    "median": {
+      "code": [
+        "# img is the current image: a BGR uint8 array (set by the studio)",
+        "import cv2",
+        "",
+        "k = {{kernel:d}}                                          # kernel size, must be odd",
+        "",
+        "# The median of the k x k window. Non-linear, so one extreme value cannot drag it.",
+        "result = cv2.medianBlur(img, k)"
+      ]
+    },
+    "dilation": {
+      "code": [
+        "# img is the current image: a BGR uint8 array (set by the studio)",
+        "import cv2",
+        "",
+        "size = {{size:d}}",
+        "element = cv2.getStructuringElement(cv2.MORPH_{{kind:raw}}, (size, size))",
+        "gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)         # morphology works on one channel",
+        "",
+        "# On a grayscale image dilation is the local maximum: bright areas grow.",
+        "dilated = cv2.dilate(gray, element, iterations=1)",
+        "result = cv2.cvtColor(dilated, cv2.COLOR_GRAY2BGR)   # grayscale shown as a 3-channel image"
+      ]
+    },
+    "erosion": {
+      "code": [
+        "# img is the current image: a BGR uint8 array (set by the studio)",
+        "import cv2",
+        "",
+        "size = {{size:d}}",
+        "element = cv2.getStructuringElement(cv2.MORPH_{{kind:raw}}, (size, size))",
+        "gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)         # morphology works on one channel",
+        "",
+        "# The local minimum: bright areas shrink and thin structures disappear.",
+        "eroded = cv2.erode(gray, element, iterations=1)",
+        "result = cv2.cvtColor(eroded, cv2.COLOR_GRAY2BGR)"
+      ]
+    },
+    "opening": {
+      "code": [
+        "# img is the current image: a BGR uint8 array (set by the studio)",
+        "import cv2",
+        "",
+        "size = {{size:d}}",
+        "element = cv2.getStructuringElement(cv2.MORPH_{{kind:raw}}, (size, size))",
+        "gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)         # morphology works on one channel",
+        "",
+        "# Opening = erosion then dilation: removes bright details smaller than the element.",
+        "opened = cv2.morphologyEx(gray, cv2.MORPH_OPEN, element)",
+        "result = cv2.cvtColor(opened, cv2.COLOR_GRAY2BGR)"
+      ]
+    },
+    "closing": {
+      "code": [
+        "# img is the current image: a BGR uint8 array (set by the studio)",
+        "import cv2",
+        "",
+        "size = {{size:d}}",
+        "element = cv2.getStructuringElement(cv2.MORPH_{{kind:raw}}, (size, size))",
+        "gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)         # morphology works on one channel",
+        "",
+        "# Closing = dilation then erosion: fills small dark holes and gaps.",
+        "closed = cv2.morphologyEx(gray, cv2.MORPH_CLOSE, element)",
+        "result = cv2.cvtColor(closed, cv2.COLOR_GRAY2BGR)"
+      ]
+    },
+    "otsu": {
+      "code": [
+        "# img is the current image: a BGR uint8 array (set by the studio)",
+        "import cv2",
+        "import numpy as np",
+        "",
+        "gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)",
+        "",
+        "# Otsu maximises the variance between the two classes; threshold 0 + the flag means \"compute it\".",
+        "threshold, binary = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY{{flag:raw}} + cv2.THRESH_OTSU)",
+        "",
+        "print(\"Otsu threshold:\", threshold)",
+        "result = cv2.cvtColor(binary, cv2.COLOR_GRAY2BGR)",
+        "info = {\"threshold\": float(threshold), \"foreground_pct\": float((binary > 0).mean() * 100)}"
+      ]
+    },
+    "dither": {
+      "code": [
+        "# img is the current image: a BGR uint8 array (set by the studio)",
+        "import cv2",
+        "import numpy as np",
+        "",
+        "gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY).astype(np.float32)",
+        "h, w = gray.shape",
+        "",
+        "for y in range(h):",
+        "    row = gray[y].tolist()                           # a plain list is much faster than NumPy scalars",
+        "    nxt = gray[y + 1].tolist() if y + 1 < h else None",
+        "    reverse = {{serpentine:b}} and (y % 2 == 1)",
+        "    xs = range(w - 1, -1, -1) if reverse else range(w)",
+        "    step = -1 if reverse else 1",
+        "",
+        "    for x in xs:",
+        "        old = row[x]",
+        "        new = 255.0 if old >= 128 else 0.0           # quantise to 1 bit",
+        "        row[x] = new",
+        "        err = old - new                              # push the error to unvisited neighbours",
+        "        if 0 <= x + step < w:",
+        "            row[x + step] += err * 7 / 16",
+        "        if nxt is not None:",
+        "            if 0 <= x - step < w:",
+        "                nxt[x - step] += err * 3 / 16",
+        "            nxt[x] += err * 5 / 16",
+        "            if 0 <= x + step < w:",
+        "                nxt[x + step] += err * 1 / 16",
+        "",
+        "    gray[y] = row",
+        "    if nxt is not None:",
+        "        gray[y + 1] = nxt",
+        "",
+        "binary = np.where(gray >= 128, 255, 0).astype(np.uint8)",
+        "result = cv2.cvtColor(binary, cv2.COLOR_GRAY2BGR)"
+      ]
+    }
+  }
+}

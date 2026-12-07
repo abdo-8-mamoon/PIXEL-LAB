@@ -10,11 +10,13 @@
        original -> grayscale -> Sobel edges -> posterised dither
                 -> RGB channel split -> back to the original
 
-   The four processed frames are built once, off the animation
-   path, and each animation frame is a handful of drawImage calls,
-   so the loop stays cheap on a phone. It stops when the tab is
-   hidden, when the hero scrolls out of view, and when the visitor
-   asks for reduced motion (one static frame, no loop).
+   The four processed frames are generated at build time by
+   python/build_hero_frames.py (the grayscale frame is the studio's own
+   Python grayscale code) and shipped as images, so the landing page
+   never downloads Pyodide. Each animation frame is a handful of
+   drawImage calls, so the loop stays cheap on a phone. It stops when
+   the tab is hidden, when the hero scrolls out of view, and when the
+   visitor asks for reduced motion (one static frame, no loop).
    ============================================================ */
 window.PL = window.PL || {};
 
@@ -38,129 +40,20 @@ window.PL = window.PL || {};
   const EDGE_PAD = 0.055;          // sweep starts and ends just outside the frame
   const MAX_DPR = 2;
 
-  /* ---------------------------------------------------------- pixel work
-     Small, dependency-free implementations of the four operations the
-     hero shows. They run once per page load on a 480x576 buffer.
+  /* ---------------------------------------------------------- frames
+     The five frames are generated once, at build time, by
+     python/build_hero_frames.py, from the same Python code the studio
+     runs, and shipped as images. The landing page therefore never loads
+     Pyodide: this file only draws and blends the frames it is given.
      ---------------------------------------------------------- */
 
-  const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
-
-  function lumaField(d, n) {
-    const g = new Uint8ClampedArray(n);
-    for (let p = 0, i = 0; p < n; p++, i += 4) {
-      g[p] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-    }
-    return g;
-  }
-
-  function grayFrame(base) {
-    const w = base.width, h = base.height, d = base.data, n = w * h;
-    const g = lumaField(d, n);
-    const out = new ImageData(w, h);
-    const o = out.data;
-    for (let p = 0, i = 0; p < n; p++, i += 4) {
-      const v = g[p];
-      o[i] = v; o[i + 1] = v; o[i + 2] = v; o[i + 3] = 255;
-    }
-    return out;
-  }
-
-  function edgesFrame(base) {
-    const w = base.width, h = base.height, d = base.data;
-    const g = lumaField(d, w * h);
-    const out = new ImageData(w, h);
-    const o = out.data;
-    const kx = [-1, 0, 1, -2, 0, 2, -1, 0, 1];
-    const ky = [-1, -2, -1, 0, 0, 0, 1, 2, 1];
-    for (let y = 0; y < h; y++) {
-      const row = y * w;
-      for (let x = 0; x < w; x++) {
-        let gx = 0, gy = 0;
-        for (let j = -1; j <= 1; j++) {
-          let yy = y + j;
-          if (yy < 0) yy = 0; else if (yy >= h) yy = h - 1;
-          for (let i = -1; i <= 1; i++) {
-            let xx = x + i;
-            if (xx < 0) xx = 0; else if (xx >= w) xx = w - 1;
-            const v = g[yy * w + xx];
-            const k = (j + 1) * 3 + (i + 1);
-            gx += v * kx[k];
-            gy += v * ky[k];
-          }
-        }
-        // a faint ghost of the photo keeps the subject readable,
-        // the gradient magnitude is drawn on top of it
-        const mag = (Math.abs(gx) + Math.abs(gy)) * 1.35;
-        let v = g[row + x] * 0.17 + mag;
-        if (v > 255) v = 255;
-        const idx = (row + x) * 4;
-        o[idx] = v; o[idx + 1] = v; o[idx + 2] = v; o[idx + 3] = 255;
-      }
-    }
-    return out;
-  }
-
-  function posterFrame(base) {
-    const w = base.width, h = base.height, d = base.data;
-    const out = new ImageData(w, h);
-    const o = out.data;
-    const step = 85;                       // 4 levels: 0, 85, 170, 255
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        const b = (BAYER4[(y & 3) * 4 + (x & 3)] / 16 - 0.47) * step;
-        const i = (y * w + x) * 4;
-        for (let c = 0; c < 3; c++) {
-          let v = Math.round((d[i + c] + b) / step) * step;
-          if (v < 0) v = 0; else if (v > 255) v = 255;
-          o[i + c] = v;
-        }
-        o[i + 3] = 255;
-      }
-    }
-    return out;
-  }
-
-  function splitFrame(base) {
-    const w = base.width, h = base.height, d = base.data;
-    const out = new ImageData(w, h);
-    const o = out.data;
-    const off = Math.max(3, Math.round(w * 0.010));
-    for (let y = 0; y < h; y++) {
-      const row = y * w;
-      for (let x = 0; x < w; x++) {
-        const xr = x + off < w ? x + off : w - 1;   // red pulled left
-        const xb = x - off >= 0 ? x - off : 0;      // blue pushed right
-        const i = (row + x) * 4;
-        o[i] = d[(row + xr) * 4];
-        o[i + 1] = d[(row + x) * 4 + 1];
-        o[i + 2] = d[(row + xb) * 4 + 2];
-        o[i + 3] = 255;
-      }
-    }
-    return out;
-  }
-
-  function syntheticFrame() {
-    // used only if the photo cannot be decoded: a gradient with soft
-    // discs, so the hero still shows something worth looking at
-    const out = new ImageData(BUFFER_W, BUFFER_H);
-    const o = out.data;
-    for (let y = 0; y < BUFFER_H; y++) {
-      for (let x = 0; x < BUFFER_W; x++) {
-        const i = (y * BUFFER_W + x) * 4;
-        const t = y / BUFFER_H, s = x / BUFFER_W;
-        let r = 30 + 120 * t + 60 * s;
-        let g = 60 + 90 * (1 - t) + 40 * s;
-        let b = 140 - 70 * t + 90 * (1 - s);
-        const dx = s - 0.38, dy = t - 0.42, d = Math.sqrt(dx * dx + dy * dy);
-        const k = Math.max(0, 1 - d / 0.34);
-        r += 150 * k; g += 90 * k; b += 60 * k;
-        o[i] = Math.min(255, r); o[i + 1] = Math.min(255, g); o[i + 2] = Math.min(255, b);
-        o[i + 3] = 255;
-      }
-    }
-    return out;
-  }
+  const FRAMES = {
+    original: 'assets/hero/original.jpg',
+    gray: 'assets/hero/gray.jpg',
+    edges: 'assets/hero/edges.jpg',
+    poster: 'assets/hero/poster.jpg',
+    split: 'assets/hero/split.jpg'
+  };
 
   /* ---------------------------------------------------------- state */
 
@@ -300,7 +193,7 @@ window.PL = window.PL || {};
     // slow drift so the photo is never perfectly still. The source rect
     // lives in buffer coordinates, so the frame fills the canvas at any
     // size and pixel ratio.
-    const bw = prev.width, bh = prev.height;
+    const bw = frameWidth(prev), bh = frameHeight(prev);
     const drift = still ? 0 : clock;
     const zoom = still ? 1.04 : 1.05 + 0.035 * Math.sin(drift * 0.000085);
     const sw = bw / zoom, sh = bh / zoom;
@@ -409,77 +302,48 @@ window.PL = window.PL || {};
 
   /* ---------------------------------------------------------- setup */
 
-  function toCanvas(imageData) {
-    const c = document.createElement('canvas');
-    c.width = imageData.width;
-    c.height = imageData.height;
-    c.getContext('2d').putImageData(imageData, 0, 0);
-    return c;
-  }
+  /* ---------------------------------------------------------- loading */
 
-  function buildFrames(base) {
-    // one operation at a time, so a phone never blocks on all of them
-    const jobs = [
-      ['gray', () => grayFrame(base)],
-      ['edges', () => edgesFrame(base)],
-      ['poster', () => posterFrame(base)],
-      ['split', () => splitFrame(base)]
-    ];
-    const run = (i) => {
-      if (i >= jobs.length) { D.ready = true; sync(); return; }
-      const [id, fn] = jobs[i];
-      D.frames[id] = toCanvas(fn());
-      if (i === 0) { D.ready = true; sync(); }   // first wipe can start early
-      const nextTick = window.requestIdleCallback || ((cb) => setTimeout(cb, 40));
-      nextTick(() => run(i + 1), { timeout: 600 });
-    };
-    run(0);
-  }
+  function frameWidth(img) { return img.naturalWidth || img.width || 0; }
+  function frameHeight(img) { return img.naturalHeight || img.height || 0; }
 
-  function baseFromImage(img) {
+  /** A flat gradient stand-in, used only if a frame image cannot be decoded. */
+  function fallbackFrame() {
     const c = document.createElement('canvas');
     c.width = BUFFER_W;
     c.height = BUFFER_H;
-    const g = c.getContext('2d', { willReadFrequently: true });
-    g.imageSmoothingEnabled = true;
-    g.imageSmoothingQuality = 'high';
-    // centre-crop the photo to the buffer's aspect
-    const scale = Math.max(BUFFER_W / img.width, BUFFER_H / img.height);
-    const dw = img.width * scale, dh = img.height * scale;
-    g.drawImage(img, (BUFFER_W - dw) / 2, (BUFFER_H - dh) / 2, dw, dh);
-    return g.getImageData(0, 0, BUFFER_W, BUFFER_H);
+    const g = c.getContext('2d');
+    const grad = g.createLinearGradient(0, 0, BUFFER_W, BUFFER_H);
+    grad.addColorStop(0, '#1b2a4a');
+    grad.addColorStop(0.55, '#4f8cff');
+    grad.addColorStop(1, '#a855f7');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, BUFFER_W, BUFFER_H);
+    return c;
   }
 
-  function useSynthetic() {
-    const synth = syntheticFrame();
-    D.frames.original = toCanvas(synth);
-    D.ready = true;
-    sync();
-    buildFrames(synth);
-  }
-
-  function loadPhoto(src) {
-    const img = new Image();
-    img.decoding = 'async';
-    const ready = () => {
-      let base;
-      try {
-        base = baseFromImage(img);
-      } catch (err) {
-        useSynthetic();
-        return;
+  /** Load the five prebuilt frames; the first one that arrives can start the sweep. */
+  function loadFrames() {
+    const jobs = STAGES.map((stage) => new Promise((resolve) => {
+      const img = new Image();
+      img.decoding = 'async';
+      img.onload = () => { D.frames[stage.id] = img; resolve(stage.id); };
+      img.onerror = () => resolve(null);
+      img.src = FRAMES[stage.id];
+    }));
+    jobs[0].then((id) => {
+      if (id) {
+        D.ready = true;
+        sync();
       }
-      D.frames.original = toCanvas(base);
+    });
+    return Promise.all(jobs).then((ids) => {
+      if (ids.some((id) => !id)) {
+        STAGES.forEach((stage) => { if (!D.frames[stage.id]) D.frames[stage.id] = fallbackFrame(); });
+      }
       D.ready = true;
       sync();
-      buildFrames(base);
-    };
-    img.onload = () => {
-      if (img.decode) img.decode().then(ready, ready);
-      else ready();
-    };
-    img.onerror = useSynthetic;
-    img.src = src;
+    });
   }
 
   function buildSteps() {
@@ -556,7 +420,7 @@ window.PL = window.PL || {};
     window.addEventListener('pagehide', stop);
     window.addEventListener('pageshow', sync);
 
-    loadPhoto('assets/demo-photo.jpg');
+    loadFrames();
     if (reduced()) draw(now()); else sync();
   }
 

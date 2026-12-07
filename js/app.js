@@ -49,7 +49,8 @@
       'codeModal', 'codeBody', 'codeTitle', 'codeSub', 'codeParams', 'copyCodeBtn', 'downloadCodeBtn', 'collapseCodeBtn',
       'cameraModal', 'camVideo', 'camShoot', 'camClose', 'camCancel', 'camError', 'toast', 'closePanel', 'viewer',
       'camFlip', 'camFacing', 'clearBtn', 'resultSection', 'resultCanvas', 'resultMeta', 'resultNote', 'resultHint',
-      'resultCaption', 'resultBusy', 'resultBusyText', 'fullResPng', 'fullResJpg', 'fullResSize'
+      'resultCaption', 'resultBusy', 'resultBusyText', 'fullResPng', 'fullResJpg', 'fullResSize',
+      'runPanel', 'runTitle', 'runTime', 'runBar', 'runStatus', 'runCode', 'runConsole', 'runToggle'
     ].forEach((id) => { el[id] = document.getElementById(id); });
 
     buildNav();
@@ -57,6 +58,8 @@
     applyTheme(localStorage.getItem('pl-theme') || 'dark');
     registerServiceWorker();
     exposeApi();
+    // the Python source is one small JSON file; fetch it now so SHOW CODE is instant
+    PL.py.loadTemplates().catch((err) => console.warn('Python templates not loaded yet:', err.message));
   }
 
   /* ------------------------------------------------ navigation */
@@ -232,7 +235,7 @@
     if (!thumb || !name) return;
     if (state.second) {
       thumb.hidden = false;
-      thumb.src = PL.util.toCanvas(PL.util.fitTo(state.second, 90, 90)).toDataURL('image/jpeg', 0.8);
+      thumb.src = PL.util.thumb(state.second, 90).toDataURL('image/jpeg', 0.8);
       name.textContent = state.secondName + ' · ' + state.second.width + '×' + state.second.height;
     } else {
       thumb.hidden = true;
@@ -343,7 +346,7 @@
     img.src = url;
   }
 
-  /* ------------------------------------------------ apply */
+  /* ------------------------------------------------ apply (Python) */
   async function applyActive() {
     const op = state.activeOp;
     if (!op || state.busy) return;
@@ -353,58 +356,299 @@
       setTimeout(() => el.dropzone.classList.remove('drag'), 700);
       return;
     }
+    if ((op.id === 'blend' || op.id === 'subtract') && !state.second) {
+      showNote('Upload a second image to ' + (op.id === 'blend' ? 'blend with.' : 'subtract.'), 'warn');
+      toast('Upload a second image first.', 'err');
+      return;
+    }
+
     const store = paramStore(op);
     const params = Object.assign({}, store);
-    const filter = PL.filters[op.filter];
-    if (!filter) { toast('This operation is not available.', 'err'); return; }
+    const fromOriginal = el.fromOriginal.checked;
+    const src = fromOriginal ? PL.util.clone(state.original) : state.current;
+
+    let code;
+    try {
+      await PL.py.loadTemplates();
+      code = PL.py.render(op, params);
+    } catch (err) {
+      toast('Could not prepare the Python code: ' + err.message, 'err');
+      return;
+    }
 
     state.busy = true;
-    showLoader(op.id === 'histogram' ? 'Measuring…' : 'Processing ' + op.name + '…');
-    await nextFrame();
-    await nextFrame();
+    setApplyBusy(true);
+    const run = beginRun(op, code);
 
-    let result;
     try {
-      const src = el.fromOriginal.checked ? PL.util.clone(state.original) : state.current;
-      result = filter(src, params, { second: state.second });
+      if (!PL.py.status().loaded) {
+        run.status('Loading Python…', 'the first run downloads the runtime once, then the browser caches it');
+        await PL.py.ensure((p) => {
+          showLoader(p.label + ' ' + p.pct + '%');
+          run.loading(p);
+        });
+      }
+      showLoader('Running…');
+      run.status('Running…', op.name + ' on ' + src.width + '×' + src.height + ' px');
+
+      const res = await PL.py.run({
+        code,
+        image: src,
+        second: state.second,
+        onStep: (s) => run.step(s),
+        onStdout: (line) => run.stdout(line)
+      });
+      run.finish(res);
+      lastRun = {
+        opId: op.id, code: code, ms: res.ms, steps: res.steps,
+        error: res.error, errorLine: res.errorLine,
+        width: res.width, height: res.height, output: res.output
+      };
+
+      if (res.error) {
+        showNote('The Python run stopped with an error. The traceback is in the Python panel below.', 'err');
+        toast('Python error on line ' + res.errorLine + ' — see the Python panel.', 'err');
+      } else {
+        await applyResult(op, params, res, fromOriginal, code, src);
+      }
     } catch (err) {
+      console.warn('Python run failed:', err.message);
+      run.fail(err);
+      showNote(escapeHtml(err.message), 'err');
+      toast(err.message, 'err');
+    } finally {
       hideLoader();
       state.busy = false;
-      console.error(err);
-      toast('Operation failed: ' + err.message, 'err');
-      return;
+      setApplyBusy(false);
     }
+  }
 
-    if (result && result.error) {
-      hideLoader();
-      state.busy = false;
-      el.note.hidden = false;
-      el.note.className = 'note warn';
-      el.note.innerHTML = '<b>' + escapeHtml(result.error) + '</b>';
-      toast(result.error, 'err');
-      return;
-    }
+  function setApplyBusy(on) {
+    const op = state.activeOp;
+    el.applyBtn.disabled = on;
+    if (on) el.applyBtn.textContent = 'Running…';
+    else if (op) el.applyBtn.textContent = op.id === 'histogram' ? 'Compute' : 'Apply';
+  }
 
-    if (result && result.out) {
+  function showNote(html, kind) {
+    el.note.hidden = false;
+    el.note.className = 'note' + (kind ? ' ' + kind : '');
+    el.note.innerHTML = html;
+  }
+
+  /** Take the array that came back from Python and make it the current image. */
+  async function applyResult(op, params, res, fromOriginal, code, src) {
+    if (res.image) {
       pushHistory(op.name);
-      state.current = result.out;
+      state.current = res.image;
       state.opHistory.push({ name: op.name, at: Date.now() });
-      state.opChain.push({ opId: op.id, params: Object.assign({}, params), fromOriginal: el.fromOriginal.checked });
-    } else if (op.id === 'histogram') {
+      state.opChain.push({
+        opId: op.id, params: Object.assign({}, params), code: code, fromOriginal: fromOriginal
+      });
+    } else {
       state.opHistory.push({ name: op.name, at: Date.now() });
     }
 
-    if (result && result.note) {
-      el.note.hidden = false;
-      el.note.className = 'note';
-      el.note.innerHTML = result.note;
+    if (res.hists) {
+      const charts = [];
+      if (res.hists.blue) {
+        charts.push({ title: 'Red channel', color: '#f87171', bins: res.hists.red });
+        charts.push({ title: 'Green channel', color: '#4ade80', bins: res.hists.green });
+        charts.push({ title: 'Blue channel', color: '#60a5fa', bins: res.hists.blue });
+        charts.push({ title: 'Grayscale (luminance)', color: '#cbd5e1', bins: res.hists.gray });
+      }
+      if (charts.length) renderCharts(charts);
+    } else if (op.id === 'stretch' && res.image) {
+      // the before/after comparison: two small histogram measurements in Python
+      const before = await PL.py.grayHistogram(src);
+      const after = await PL.py.grayHistogram(res.image);
+      renderCharts([
+        { title: 'Grayscale histogram — before', color: '#94a3b8', bins: before },
+        { title: 'Grayscale histogram — after', color: '#60a5fa', bins: after }
+      ]);
+    } else {
+      el.charts.hidden = true;
+      el.charts.innerHTML = '';
     }
-    if (result && result.charts) renderCharts(result.charts);
-    else { el.charts.hidden = true; el.charts.innerHTML = ''; }
+
+    const note = noteFor(op, params, res.info);
+    if (note) showNote(note);
+    else { el.note.hidden = true; el.note.className = 'note'; }
 
     render();
-    hideLoader();
-    state.busy = false;
+  }
+
+  /** The result note, written from the facts the Python run returned. */
+  function noteFor(op, params, info) {
+    const b = (v) => '<b>' + escapeHtml(String(v)) + '</b>';
+    const i = info || {};
+    switch (op.id) {
+      case 'grayscale':
+        return 'Method: ' + b(params.method) + '. One output value per pixel, so the result is fully desaturated.';
+      case 'brightness': {
+        const d = Math.round(Number(params.amount));
+        return 'Added ' + b((d >= 0 ? '+' : '') + d) + ' to every channel' +
+          (d > 0 ? ' (values above 255 are clipped, so bright areas can blow out).'
+            : d < 0 ? ' (values below 0 are clipped to black).' : '.');
+      }
+      case 'scale':
+        return (params.mode === 'divide' ? 'Divided' : 'Multiplied') + ' every channel by ' + b(Number(params.factor).toFixed(2)) +
+          (params.mode === 'divide' ? ' (division is guarded: a factor of 0 becomes 0.05).' : '.');
+      case 'complement':
+        return 's = 255 - r for every channel. The result is the photographic negative.';
+      case 'solarize':
+        return 'Threshold ' + b(Math.round(Number(params.threshold))) +
+          ': channels brighter than the threshold are inverted, darker ones are untouched.';
+      case 'histogram':
+        return 'Grayscale range in use: ' + b(i.low + ' – ' + i.high) +
+          '. The histogram is a pure measurement: the image itself is left unchanged.';
+      case 'blend':
+        return '<b>g = ' + Number(params.alpha).toFixed(2) + '·f + ' + (1 - Number(params.alpha)).toFixed(2) + '·h</b>. ' +
+          'The second image was scaled and centre-cropped to ' + state.current.width + '×' + state.current.height + ' before blending.';
+      case 'subtract':
+        return (params.mode === 'clipped'
+          ? '<b>f - h</b> clipped at 0: only pixels where the current image is brighter than the second one survive.'
+          : '<b>|f - h|</b> per channel: differences in either direction become bright, which is what change detection needs.');
+      case 'stretch': {
+        const r = (i.ranges || []).map((x, k) => ['R', 'G', 'B'][k] + '[' + x[0] + '–' + x[1] + ']').join(', ');
+        return 'Stretched ' + b(r) + ' to the full 0–255 range' +
+          (params.mode === 'percentile' ? ' (ignoring the outer ' + Number(params.clip).toFixed(1) + '% of pixels per channel).' : ' (min–max).');
+      }
+      case 'average':
+        return '<b>' + params.kernel + '×' + params.kernel + '</b> box kernel (' + (params.kernel * params.kernel) +
+          ' neighbours, all weighted 1/' + (params.kernel * params.kernel) + '). Larger kernels blur more.';
+      case 'gaussian':
+        return 'Kernel <b>' + params.kernel + '×' + params.kernel + '</b>, σ = <b>' + Number(params.sigma).toFixed(1) + '</b>. ' +
+          'Weights follow the Gaussian curve, so the centre pixel dominates and neighbours fade smoothly.';
+      case 'saltpepper':
+        return '<b>' + Number(params.density).toFixed(1) + '%</b> of pixels (' + i.count +
+          ') replaced by pure black or white. Sample seed <b>' + params.seed + '</b> — press “New sample” for a different random draw.';
+      case 'median':
+        return '<b>' + params.kernel + '×' + params.kernel + '</b> median (' + (params.kernel * params.kernel) +
+          ' neighbours per channel). The median rejects isolated extremes, so salt & pepper noise disappears while edges stay sharp.';
+      case 'dilation':
+      case 'erosion':
+      case 'opening':
+      case 'closing': {
+        const label = { dilation: 'Dilation (local maximum)', erosion: 'Erosion (local minimum)', opening: 'Opening = erosion then dilation', closing: 'Closing = dilation then erosion' }[op.id];
+        return '<b>' + label + '</b> with a ' + params.size + '×' + params.size + ' ' + params.shape + ' structuring element. ' + MORPH_NOTE;
+      }
+      case 'otsu':
+        return 'Otsu threshold = <b>' + Math.round(i.threshold) +
+          '</b> (chosen automatically: it maximises the variance between the two classes). ' +
+          Number(i.foreground_pct).toFixed(1) + '% of pixels are brighter than the threshold' +
+          (params.invert ? ' and are shown black.' : ' and are shown white.');
+      case 'dither':
+        return 'Each pixel keeps only 1 bit (black or white). The rounding error is pushed to the not-yet-visited neighbours ' +
+          'with weights <b>7/16, 3/16, 5/16, 1/16</b>, so the eye still perceives the original tones. ' +
+          (params.serpentine ? 'Serpentine scan: every other row is processed right-to-left.' : 'Classic left-to-right scan.');
+      default:
+        return '';
+    }
+  }
+
+  const MORPH_NOTE = 'Morphology is defined on sets of pixels, so it is normally applied to a binary or a grayscale image. ' +
+    'PIXEL LAB converts the picture to grayscale intensity and works on that single channel.';
+
+  /* ------------------------------------------------ the Python panel
+     Shows the code that is running, the statement it is on, the
+     console output, and the traceback if it stops. */
+  let runTimer = 0;
+  let runStart = 0;
+  let runLines = [];
+  let runMarked = 0;
+  let lastRun = null;      // what the last Apply actually executed (for the test harness)
+
+  function beginRun(op, code) {
+    runLines = code.split('\n');
+    runMarked = 0;
+    el.runPanel.hidden = false;
+    el.runTitle.textContent = op.name;
+    el.runTime.textContent = '0.0 s';
+    el.runStatus.textContent = 'Preparing…';
+    el.runBar.style.width = '0%';
+    el.runBar.classList.remove('done', 'err', 'indeterminate');
+    el.runConsole.textContent = '';
+    el.runConsole.hidden = false;
+    el.runCode.innerHTML = runLines.map((line, n) =>
+      '<li data-line="' + (n + 1) + '"><span class="ln">' + (n + 1) + '</span><span class="lc">' +
+      (line ? escapeHtml(line) : '&nbsp;') + '</span></li>').join('');
+    markLine(1);
+    clearInterval(runTimer);
+    runStart = performance.now();
+    runTimer = setInterval(() => {
+      el.runTime.textContent = ((performance.now() - runStart) / 1000).toFixed(1) + ' s';
+    }, 100);
+
+    return {
+      status(text, detail) {
+        el.runStatus.textContent = text + (detail ? ' · ' + detail : '');
+      },
+      loading(p) {
+        el.runBar.style.width = p.pct + '%';
+        el.runStatus.textContent = p.label + ' ' + p.pct + '%' + (p.detail ? ' · ' + p.detail : '');
+        if (p.pct >= 100) el.runBar.classList.add('done');
+      },
+      step(s) {
+        el.runBar.style.width = Math.round((s.index / s.total) * 100) + '%';
+        const next = s.nextLine || s.line;
+        markLine(next);
+        el.runStatus.textContent = 'Running… statement ' + s.index + ' of ' + s.total +
+          ' · line ' + s.line + (s.ms > 200 ? ' · ' + (s.ms / 1000).toFixed(2) + ' s' : '');
+      },
+      stdout(line) {
+        el.runConsole.textContent += (el.runConsole.textContent ? '\n' : '') + line;
+        el.runConsole.scrollTop = el.runConsole.scrollHeight;
+      },
+      finish(res) {
+        clearInterval(runTimer);
+        el.runTime.textContent = (res.ms / 1000).toFixed(2) + ' s';
+        el.runBar.classList.add(res.error ? 'err' : 'done');
+        if (res.error) {
+          el.runBar.style.width = '100%';
+          el.runStatus.textContent = 'Stopped on line ' + res.errorLine;
+          markLine(res.errorLine, true);
+          const trace = res.error.trim();
+          el.runConsole.textContent += (el.runConsole.textContent ? '\n' : '') + trace;
+          el.runConsole.classList.add('err');
+          el.runConsole.scrollTop = el.runConsole.scrollHeight;
+        } else {
+          el.runBar.style.width = '100%';
+          el.runStatus.textContent = 'Done · ' + res.steps + (res.steps === 1 ? ' statement' : ' statements') +
+            ' · ' + (res.ms / 1000).toFixed(2) + ' s';
+          markLine(0);
+        }
+      },
+      fail(err) {
+        clearInterval(runTimer);
+        el.runTime.textContent = ((performance.now() - runStart) / 1000).toFixed(2) + ' s';
+        el.runBar.classList.add('err');
+        el.runStatus.textContent = 'Could not run';
+        el.runConsole.classList.add('err');
+        el.runConsole.textContent += (el.runConsole.textContent ? '\n' : '') + err.message;
+      }
+    };
+  }
+
+  function markLine(n, isError) {
+    const items = el.runCode.children;
+    if (runMarked && items[runMarked - 1]) {
+      items[runMarked - 1].classList.remove('cur');
+      items[runMarked - 1].classList.remove('err');
+    }
+    runMarked = n;
+    if (!n || !items[n - 1]) return;
+    items[n - 1].classList.add(isError ? 'err' : 'cur');
+    const box = el.runCode.parentElement;
+    if (box) {
+      const top = items[n - 1].offsetTop - box.clientHeight / 2;
+      box.scrollTop = Math.max(0, top);
+    }
+  }
+
+  function firstLine(text) {
+    const lines = String(text || '').trim().split('\n').filter(Boolean);
+    return lines.length ? lines[lines.length - 1].trim() : 'unknown error';
   }
 
   function pushHistory(label) {
@@ -619,17 +863,19 @@
 
   /* ------------------------------------------------ code viewer */
   let currentCode = '';
-  function openCode() {
+  async function openCode() {
     const op = state.activeOp;
     if (!op) return;
     const params = paramStore(op);
     let code;
-    try { code = op.py(Object.assign({}, params, { id: op.id })); }
-    catch (e) { code = '# Code generation failed: ' + e.message; }
+    try {
+      await PL.py.loadTemplates();
+      code = PL.py.render(op, params);
+    } catch (e) { code = '# Code generation failed: ' + e.message; }
     currentCode = code;
     el.codeBody.innerHTML = highlightPython(code);
     el.codeTitle.textContent = op.name + '.py';
-    el.codeSub.textContent = 'Operation ' + op.num + ' · OpenCV + NumPy reference implementation';
+    el.codeSub.textContent = 'Operation ' + op.num + ' · the exact Python that runs in your browser';
     el.codeParams.textContent = describeParams(op, params);
     el.codeModal.hidden = false;
     document.body.style.overflow = 'hidden';
@@ -711,8 +957,8 @@
     el.fullResJpg.disabled = on;
   }
 
-  /** Re-run the recorded operation chain on the untouched original pixels. */
-  async function buildFullRes() {
+  /** Re-run the recorded Python chain on the untouched original pixels. */
+  async function buildFullRes(onProgress) {
     const full = state.fullCanvas;
     if (!full) throw new Error('The original pixels are not available for this image.');
     const base = full.getContext('2d').getImageData(0, 0, full.width, full.height);
@@ -720,17 +966,21 @@
       ? state.secondFull.getContext('2d').getImageData(0, 0, state.secondFull.width, state.secondFull.height)
       : null;
 
+    if (!PL.py.status().loaded) {
+      await PL.py.ensure((p) => { if (onProgress) onProgress(p.label + ' ' + p.pct + '%'); });
+    }
+
     let img = base;
     const chain = state.opChain.slice();
-    for (const step of chain) {
+    for (let i = 0; i < chain.length; i++) {
+      const step = chain[i];
       const op = PL.getOp(step.opId);
       if (!op) continue;
-      const filter = PL.filters[op.filter];
-      if (!filter) continue;
-      const src = step.fromOriginal ? base : img;
-      const result = filter(src, Object.assign({}, step.params), { second: second });
-      if (result && result.error) throw new Error(result.error);
-      if (result && result.out) img = result.out;
+      if (onProgress) onProgress('Re-running ' + op.name + ' (' + (i + 1) + ' of ' + chain.length + ') at ' + base.width + '×' + base.height);
+      const code = step.code || PL.py.render(op, step.params);
+      const res = await PL.py.run({ code: code, image: step.fromOriginal ? base : img, second: second });
+      if (res.error) throw new Error(op.name + ' failed: ' + firstLine(res.error));
+      if (res.image) img = res.image;
       await nextFrame();
     }
     return img;
@@ -751,7 +1001,7 @@
     await nextFrame();
 
     try {
-      const img = await buildFullRes();
+      const img = await buildFullRes((text) => setResultBusy(true, text));
       const canvas = document.createElement('canvas');
       canvas.width = img.width;
       canvas.height = img.height;
@@ -1056,6 +1306,11 @@
     el.controls.addEventListener('input', syncVisibility);
     el.controls.addEventListener('change', syncVisibility);
     el.showCodeBtn.addEventListener('click', openCode);
+    el.runToggle.addEventListener('click', () => {
+      const collapsed = el.runPanel.classList.toggle('collapsed');
+      el.runToggle.textContent = collapsed ? 'Show' : 'Hide';
+      el.runToggle.setAttribute('aria-expanded', String(!collapsed));
+    });
     el.collapseCodeBtn.addEventListener('click', closeCode);
     el.codeModal.addEventListener('click', (e) => { if (e.target === el.codeModal) closeCode(); });
     el.copyCodeBtn.addEventListener('click', async () => {
@@ -1228,6 +1483,17 @@
       exportFullRes,
       updateResult,
       currentCode: () => currentCode,
+      lastRun: () => lastRun,
+      python: PL.py,
+      runPanel: () => ({
+        visible: !el.runPanel.hidden,
+        title: el.runTitle.textContent,
+        status: el.runStatus.textContent,
+        time: el.runTime.textContent,
+        console: el.runConsole.textContent,
+        currentLine: runMarked,
+        lines: runLines.length
+      }),
       showApp,
       showLanding,
       setZoom: (z) => { state.zoom = z; layout(); },
